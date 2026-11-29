@@ -11,6 +11,7 @@ interface ContactCardProps {
   onToggleFavorite: (contact: Contact) => void;
   onArchive: (contact: Contact) => void;
   onEdit: (contact: Contact) => void;
+  onUsed?: (contact: Contact) => void;
 }
 
 const REVEAL = 92; // px the row slides to reveal an action
@@ -28,6 +29,7 @@ export default function ContactCard({
   onToggleFavorite,
   onArchive,
   onEdit,
+  onUsed,
 }: ContactCardProps) {
   const pinned = contact.favorite ?? false;
   const [dx, setDx] = useState(0);
@@ -90,6 +92,7 @@ export default function ContactCard({
       document.body.removeChild(ta);
     }
     setCopied(true);
+    onUsed?.(contact);
     setTimeout(() => setCopied(false), 1500);
   };
 

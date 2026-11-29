@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Contact, Profile, qrValueFor, shareSelection, ShareField, ShareSelection } from "@/data/profile";
 import { shareCardValue } from "@/lib/card";
@@ -8,8 +8,11 @@ import { shareCardValue } from "@/lib/card";
 interface QRModalProps {
   contact: Contact;
   profile: Profile;
+  queue?: Contact[];
   onClose: () => void;
   onUpdate?: (profile: Profile) => void;
+  onSwitch?: (contact: Contact) => void;
+  onUsed?: () => void;
 }
 
 function Corner({ className }: { className: string }) {
@@ -22,14 +25,26 @@ function Corner({ className }: { className: string }) {
 }
 
 
-export default function QRModal({ contact, profile, onClose, onUpdate }: QRModalProps) {
+export default function QRModal({
+  contact,
+  profile,
+  queue = [],
+  onClose,
+  onUpdate,
+  onSwitch,
+  onUsed,
+}: QRModalProps) {
   const plain = qrValueFor(contact, profile);
   const [value, setValue] = useState(plain);
   const [copied, setCopied] = useState(false);
   const [canShare, setCanShare] = useState(false);
   const [editingShare, setEditingShare] = useState(false);
+  const [full, setFull] = useState(false);
+  const [qrSize, setQrSize] = useState(260);
   const branded = value.length <= 320;
   const isCard = contact.type === "vcard";
+  const switchable = queue.length > 1;
+  const startX = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -44,9 +59,57 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
   }, [contact, profile, plain]);
 
   useEffect(() => {
+    const measure = () => {
+      const edge = Math.min(window.innerWidth, window.innerHeight);
+      setQrSize(full ? Math.max(220, edge - 128) : 260);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [full]);
+
+  useEffect(() => {
+    if (!full || !("wakeLock" in navigator)) return;
+    let released = false;
+    let lock: { release: () => Promise<void> } | null = null;
+    const request = () => {
+      const wakeLock = (navigator as Navigator & {
+        wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+      }).wakeLock;
+      wakeLock
+        ?.request("screen")
+        .then((next) => {
+          if (released) void next.release();
+          else lock = next;
+        })
+        .catch(() => {
+          /* the browser can refuse the lock; the QR still works */
+        });
+    };
+    request();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") request();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      released = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      void lock?.release();
+    };
+  }, [full]);
+
+  const stepQueue = (direction: 1 | -1) => {
+    if (!onSwitch || queue.length < 2) return;
+    const index = Math.max(0, queue.findIndex((item) => item.id === contact.id));
+    const next = queue[(index + direction + queue.length) % queue.length];
+    if (next && next.id !== contact.id) onSwitch(next);
+  };
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (editingShare) setEditingShare(false);
+      else if (full) setFull(false);
       else onClose();
     };
     document.addEventListener("keydown", onKey);
@@ -56,7 +119,7 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
     };
-  }, [onClose, editingShare]);
+  }, [onClose, editingShare, full]);
 
   const copyValue = async () => {
     const text = contact.value;
@@ -75,12 +138,14 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
       document.body.removeChild(ta);
     }
     setCopied(true);
+    onUsed?.();
     setTimeout(() => setCopied(false), 2000);
   };
 
   const shareValue = async () => {
     try {
       await navigator.share({ title: contact.label, url: contact.value });
+      onUsed?.();
     } catch {
       /* user dismissed the share sheet */
     }
@@ -193,37 +258,81 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
           </div>
         ) : (
           <>
-        <div className="relative mt-8 p-5">
+        <div
+          className="relative mt-8 flex w-full items-center justify-center"
+          onPointerDown={(event) => {
+            startX.current = event.clientX;
+          }}
+          onPointerUp={(event) => {
+            const delta = event.clientX - startX.current;
+            if (delta <= -48) stepQueue(1);
+            else if (delta >= 48) stepQueue(-1);
+          }}
+        >
+          {switchable ? (
+            <button
+              type="button"
+              aria-label="Previous QR code"
+              onClick={() => stepQueue(-1)}
+              className="absolute left-0 hidden h-10 w-10 items-center justify-center rounded-full border border-line text-lg text-ink sm:flex"
+            >
+              ‹
+            </button>
+          ) : null}
+          <div className={`relative p-5 ${full ? "bg-white" : ""}`}>
           <Corner className="left-0 top-0 border-l-4 border-t-4 rounded-tl-lg" />
           <Corner className="right-0 top-0 border-r-4 border-t-4 rounded-tr-lg" />
           <Corner className="bottom-0 left-0 border-b-4 border-l-4 rounded-bl-lg" />
           <Corner className="bottom-0 right-0 border-b-4 border-r-4 rounded-br-lg" />
           <QRCodeSVG
             value={value}
-            size={260}
+            size={qrSize}
             level={branded ? "H" : "M"}
             boostLevel={false}
             marginSize={2}
             bgColor="#ffffff"
             fgColor="#14161a"
-            className="h-auto w-full max-w-[260px]"
+            className="h-auto w-full"
+            style={{ maxWidth: qrSize }}
             imageSettings={
               branded
                 ? {
                     src: "/icon-512.png",
-                    height: 52,
-                    width: 52,
+                    height: full ? 72 : 52,
+                    width: full ? 72 : 52,
                     excavate: true,
                   }
                 : undefined
             }
           />
+          </div>
+          {switchable ? (
+            <button
+              type="button"
+              aria-label="Next QR code"
+              onClick={() => stepQueue(1)}
+              className="absolute right-0 hidden h-10 w-10 items-center justify-center rounded-full border border-line text-lg text-ink sm:flex"
+            >
+              ›
+            </button>
+          ) : null}
         </div>
+        {!full ? (
+          <button
+            type="button"
+            onClick={() => setFull(true)}
+            className="mt-4 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2"
+          >
+            Full screen
+          </button>
+        ) : null}
+        {!full ? (
         <p className="mt-4 font-display text-base font-semibold tracking-tight text-ink">
           Smart Networking
         </p>
+        ) : null}
 
-        {showActions && (
+        {showActions && !full && (
           <>
             <div className="mt-4 flex max-w-full items-center gap-1 rounded-lg border border-line py-1 pl-3 pr-1">
               <a
@@ -273,7 +382,7 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
           </>
         )}
 
-        {isCard && (
+        {isCard && !full && (
           <div className="mt-4 w-full text-center">
             <p className="text-xs leading-relaxed text-ink-soft">
               {included.length ? included.join(" · ") : "Nothing selected"}
@@ -295,10 +404,10 @@ export default function QRModal({ contact, profile, onClose, onUpdate }: QRModal
 
         <button
           type="button"
-          onClick={onClose}
+          onClick={full ? () => setFull(false) : onClose}
           className="mt-8 w-full rounded-xl bg-ink px-6 py-3.5 font-display text-base font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
         >
-          Close
+          {full ? "Back" : "Close"}
         </button>
           </>
         )}

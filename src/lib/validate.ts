@@ -28,6 +28,9 @@ export function validateContactValue(type: ContactType, raw: string): CheckedVal
   }
 
   if (type === "phone") {
+    if (/[^\d\s()+.-]/.test(trimmed)) {
+      return { value: trimmed, error: "Use digits, spaces, and + ( ) - only." };
+    }
     const compact = trimmed.replace(/[^\d+]/g, "");
     const digits = compact.replace(/\D/g, "");
     const pluses = compact.split("+").length - 1;

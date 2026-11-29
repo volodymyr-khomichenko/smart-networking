@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import { buildVCard, profile as demoProfile, qrValueFor } from "@/data/profile";
 import { createProfile, saveContact, setArchived } from "@/lib/profile-edits";
-import { decideSync } from "@/lib/sync-decision";
+import { cloudWritePlan, decideSync, guardAccountSwitch } from "@/lib/sync-decision";
 import { validateContactValue } from "@/lib/validate";
 import {
   bookToFile,
@@ -128,6 +128,8 @@ describe("validation", () => {
     expect(validateContactValue("email", "not-an-email").error).toMatch(/email/);
     expect(validateContactValue("phone", "+380 67 123 4567").error).toBeNull();
     expect(validateContactValue("phone", "123").error).toMatch(/phone/);
+    expect(validateContactValue("phone", "+38067abc").error).toMatch(/digits/);
+    expect(validateContactValue("phone", "call me 1234567").error).toMatch(/digits/);
   });
 });
 
@@ -178,9 +180,13 @@ describe("import, export, and storage", () => {
   });
 
   it("keeps stashed cards separated by account", () => {
+    const disk = memoryStorage();
     stashBookForUser("user-a", book);
     expect(loadStashedBook("user-a")?.activeId).toBe("default");
     expect(loadStashedBook("user-b")).toBeNull();
+    expect(stashBookForUser("user-a", book)).toBe(true);
+    disk.setFail(true);
+    expect(stashBookForUser("user-c", book)).toBe(false);
   });
 });
 
@@ -222,5 +228,24 @@ describe("sync decisions", () => {
         cloudUpdatedAt: null,
       })
     ).toBe("upload");
+    expect(cloudWritePlan("2026-11-29T10:00:00Z", false)).toBe("update-if-match");
+    expect(cloudWritePlan(null, false)).toBe("insert");
+    expect(cloudWritePlan("2026-11-29T10:00:00Z", true)).toBe("overwrite");
+    expect(
+      guardAccountSwitch({
+        previousUserId: "user-a",
+        nextUserId: "user-b",
+        hasLocal: true,
+        stashOk: false,
+      })
+    ).toBe("backup-failed");
+    expect(
+      guardAccountSwitch({
+        previousUserId: "user-a",
+        nextUserId: "user-a",
+        hasLocal: true,
+        stashOk: false,
+      })
+    ).toBe("continue");
   });
 });

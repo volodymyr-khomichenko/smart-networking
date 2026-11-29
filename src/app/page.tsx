@@ -24,7 +24,7 @@ import {
   saveBackupBook,
   storeProfileBook,
 } from "@/lib/storage";
-import { createProfile, saveContact, setArchived } from "@/lib/profile-edits";
+import { createProfile, matchingContacts, qrQueue, rememberRecent, renameProfile, saveContact, setArchived } from "@/lib/profile-edits";
 import {
   deleteCloudBook,
   pullNewerCloud,
@@ -99,6 +99,8 @@ export default function Home() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [draftName, setDraftName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "error" | "conflict">("idle");
@@ -184,9 +186,16 @@ export default function Home() {
     reconcileCloud(userId)
       .then((result) => {
         if (userIdRef.current !== userId) return;
+        setCanRestoreBackup(hasBackupBook());
+        if (result.status === "backup-failed") {
+          cloudReady.current = false;
+          syncedFor.current = null;
+          setSyncStatus("error");
+          setSaveError("Couldn't save a backup, so nothing was replaced.");
+          return;
+        }
         cloudReady.current = true;
         syncedFor.current = userId;
-        setCanRestoreBackup(hasBackupBook());
         if (result.status === "conflict") {
           conflictRef.current = true;
           if (result.book && bookRef.current === started) setBook(result.book);
@@ -258,7 +267,12 @@ export default function Home() {
       setIsCustom(true);
       setCanRestoreBackup(hasBackupBook());
       setSyncStatus("synced");
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === "backup") {
+        setSaveError("Couldn't save a backup, so the cloud copy was not applied.");
+        setSyncStatus("conflict");
+        return;
+      }
       /* the copy already on this device stays */
     } finally {
       pulling.current = false;
@@ -375,23 +389,23 @@ export default function Home() {
     [profile.tabs]
   );
 
-  const visibleContacts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (
-      mode === "all"
-        ? profile.contacts
-        : profile.contacts.filter((c) => c.modes.includes(mode))
-    )
-      .filter((c) => !c.archived)
-      .filter(
-        (c) => !q || `${c.label} ${c.hint} ${c.value}`.toLowerCase().includes(q)
-      );
-  }, [profile.contacts, mode, query]);
+  const visibleContacts = useMemo(
+    () => matchingContacts(profile.contacts, mode, query),
+    [profile.contacts, mode, query]
+  );
 
   const archivedContacts = useMemo(
     () => profile.contacts.filter((c) => c.archived),
     [profile.contacts]
   );
+
+  const recent = useMemo(() => {
+    const ids = profile.recentIds ?? [];
+    return ids
+      .map((id) => profile.contacts.find((contact) => contact.id === id && !contact.archived))
+      .filter((contact): contact is Contact => !!contact)
+      .slice(0, 5);
+  }, [profile.contacts, profile.recentIds]);
 
   const pinned = useMemo(
     () =>
@@ -415,15 +429,35 @@ export default function Home() {
     closeLayers();
   };
 
-  const commitDraft = () => {
-    const source = book.profiles.find((slot) => slot.isDefault)?.profile ?? profile;
-    const next = createProfile(book, draftName, source);
+  const commitDraft = (mode: "duplicate" | "empty") => {
+    const source = profile;
+    const next = createProfile(book, draftName, source, `p-${Date.now()}`, mode);
     if (!next) return;
     write(next);
     setDraftName("");
     setDrafting(false);
     setMenuOpen(false);
     closeLayers();
+  };
+
+  const commitRename = () => {
+    if (!renamingId) return;
+    const next = renameProfile(book, renamingId, renameValue);
+    if (!next) return;
+    write(next);
+    setRenamingId(null);
+    setRenameValue("");
+  };
+
+  const markUsed = (contact: Contact) => {
+    const recentIds = rememberRecent(profile.recentIds, contact.id);
+    if (recentIds.join() === (profile.recentIds ?? []).join()) return;
+    persist({ ...profile, recentIds });
+  };
+
+  const showContact = (contact: Contact) => {
+    setActive(contact);
+    markUsed(contact);
   };
 
   const deleteProfile = (id: string) => {
@@ -612,6 +646,12 @@ export default function Home() {
     setSyncStatus("syncing");
     try {
       const result = await upsertCloudBook(userId, bookRef.current, true);
+      if (result === "backup-failed") {
+        conflictRef.current = true;
+        setSaveError("Couldn't save a backup, so the cloud copy was not replaced.");
+        setSyncStatus("conflict");
+        return;
+      }
       if (result !== "ok") {
         conflictRef.current = true;
         setSyncStatus("conflict");
@@ -641,7 +681,12 @@ export default function Home() {
       }
       setCanRestoreBackup(hasBackupBook());
       setSyncStatus("synced");
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message === "backup") {
+        setSaveError("Couldn't save a backup, so the cloud copy was not applied.");
+        setSyncStatus("conflict");
+        return;
+      }
       setSyncStatus("error");
     }
   };
@@ -674,6 +719,23 @@ export default function Home() {
           >
             {book.profiles.map((slot) => (
               <div key={slot.id} className="flex items-center border-b border-line last:border-b-0">
+                {renamingId === slot.id ? (
+                  <input
+                    autoFocus
+                    aria-label={`Rename ${slot.label}`}
+                    value={renameValue}
+                    onChange={(event) => setRenameValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        commitRename();
+                      } else if (event.key === "Escape") {
+                        setRenamingId(null);
+                      }
+                    }}
+                    className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-semibold text-ink outline-none"
+                  />
+                ) : (
                 <button
                   type="button"
                   role="option"
@@ -682,12 +744,26 @@ export default function Home() {
                     switchProfile(slot.id);
                     setMenuOpen(false);
                     setDrafting(false);
+                    setRenamingId(null);
                   }}
                   className={`min-w-0 flex-1 px-3 py-2.5 text-left text-sm font-semibold ${
                     slot.id === current.id ? "text-lanyard" : "text-ink"
                   }`}
                 >
                   {slot.label}
+                </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Rename ${slot.label}`}
+                  onClick={() => {
+                    setRenamingId(slot.id);
+                    setRenameValue(slot.label);
+                    setDrafting(false);
+                  }}
+                  className="shrink-0 px-2 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
+                >
+                  Rename
                 </button>
                 {!slot.isDefault && (
                   <button
@@ -702,23 +778,38 @@ export default function Home() {
               </div>
             ))}
             {drafting ? (
-              <input
-                autoFocus
-                aria-label="New profile name"
-                value={draftName}
-                placeholder="Profile name"
-                onChange={(e) => setDraftName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    commitDraft();
-                  } else if (e.key === "Escape") {
-                    setDrafting(false);
-                    setDraftName("");
-                  }
-                }}
-                className="w-full border-t border-line bg-card px-3 py-2.5 text-sm text-ink outline-none placeholder:text-ink-soft"
-              />
+              <div className="border-t border-line p-3">
+                <input
+                  autoFocus
+                  aria-label="New profile name"
+                  value={draftName}
+                  placeholder="Profile name"
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setDrafting(false);
+                      setDraftName("");
+                    }
+                  }}
+                  className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-soft"
+                />
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => commitDraft("empty")}
+                    className="flex-1 rounded-lg border border-line px-2 py-2 text-xs font-semibold text-ink"
+                  >
+                    Empty profile
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commitDraft("duplicate")}
+                    className="flex-1 rounded-lg bg-ink px-2 py-2 text-xs font-semibold text-white"
+                  >
+                    Duplicate this profile
+                  </button>
+                </div>
+              </div>
             ) : (
               <button
                 type="button"
@@ -793,7 +884,27 @@ export default function Home() {
         }}
       />
 
-      <PinnedBar contacts={pinned} onSelect={setActive} />
+      <PinnedBar contacts={pinned} onSelect={showContact} />
+
+      {recent.length > 0 ? (
+        <div className="mt-4">
+          <p className="text-center text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+            Recent
+          </p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {recent.map((contact) => (
+              <button
+                key={contact.id}
+                type="button"
+                onClick={() => showContact(contact)}
+                className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
+              >
+                {contact.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <ModeSwitcher modes={tabList} active={mode} onChange={setMode} />
 
@@ -806,6 +917,16 @@ export default function Home() {
           aria-label="Find a link"
           className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft"
         />
+        {query ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setQuery("")}
+            className="shrink-0 text-xs font-semibold text-ink-soft"
+          >
+            Clear
+          </button>
+        ) : null}
       </label>
 
       <h2 className="mt-6 mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
@@ -817,10 +938,11 @@ export default function Home() {
           <ContactCard
             key={contact.id}
             contact={contact}
-            onSelect={setActive}
+            onSelect={showContact}
             onToggleFavorite={handleToggleFavorite}
             onArchive={handleArchive}
             onEdit={setEditingCard}
+            onUsed={markUsed}
           />
         ))}
         {query.trim() && visibleContacts.length === 0 && (
@@ -925,8 +1047,11 @@ export default function Home() {
         <QRModal
           contact={active}
           profile={profile}
+          queue={qrQueue(profile.contacts, active.id)}
           onClose={() => setActive(null)}
           onUpdate={persist}
+          onSwitch={showContact}
+          onUsed={() => markUsed(active)}
         />
       )}
     </main>

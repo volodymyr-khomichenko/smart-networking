@@ -17,3 +17,25 @@ export function decideSync(input: {
   if (input.seenAt && input.cloudUpdatedAt === input.seenAt) return "upload";
   return "conflict";
 }
+
+/** One database statement. Never read the version and write it later. */
+export function cloudWritePlan(
+  seenAt: string | null,
+  force: boolean
+): "insert" | "update-if-match" | "overwrite" {
+  if (force) return "overwrite";
+  if (seenAt) return "update-if-match";
+  return "insert";
+}
+
+/** A different Google account is opened only after the current card is stashed. */
+export function guardAccountSwitch(input: {
+  previousUserId: string | null;
+  nextUserId: string;
+  hasLocal: boolean;
+  stashOk: boolean;
+}): "continue" | "backup-failed" {
+  const switching = !!input.previousUserId && input.previousUserId !== input.nextUserId;
+  if (switching && input.hasLocal && !input.stashOk) return "backup-failed";
+  return "continue";
+}

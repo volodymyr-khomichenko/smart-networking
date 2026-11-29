@@ -6,6 +6,10 @@
 //   chat (messenger/community), star (anything special).
 // ---------------------------------------------------------------------------
 
+import { iconForValue } from "@/lib/icon-match";
+
+export { iconForValue };
+
 export const BRAND_ICON_PATHS: Record<string, string> = {
   "linkedin":
     "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.225 0z",
@@ -68,42 +72,6 @@ export const BRAND_ICON_PATHS: Record<string, string> = {
   "star":
     "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
 };
-
-/** Guess a brand icon from a URL or email so quick-added cards look right. */
-export function iconForValue(value: string): string {
-  const v = value.toLowerCase();
-  if (v.includes("@") && !v.startsWith("http")) return "email";
-  const rules: [string, string][] = [
-    ["t.me/", "telegram"],
-    ["telegram.me", "telegram"],
-    ["linkedin.com", "linkedin"],
-    ["instagram.com", "instagram"],
-    ["tiktok.com", "tiktok"],
-    ["youtu", "youtube"],
-    ["spotify.com", "spotify"],
-    ["podcasts.apple", "apple-podcasts"],
-    ["x.com", "x"],
-    ["twitter.com", "x"],
-    ["facebook.com", "facebook"],
-    ["fb.com", "facebook"],
-    ["github.com", "github"],
-    ["medium.com", "medium"],
-    ["substack", "substack"],
-    ["amazon.", "amazon"],
-    ["goodreads.com", "goodreads"],
-    ["producthunt.com", "producthunt"],
-    ["pinterest.", "pinterest"],
-    ["bsky.app", "bluesky"],
-    ["mastodon", "mastodon"],
-    ["threads.", "threads"],
-    ["calendly.com", "calendly"],
-    ["hackernoon.com", "hackernoon"],
-  ];
-  for (const [needle, icon] of rules) {
-    if (v.includes(needle)) return icon;
-  }
-  return "link";
-}
 
 export function BrandIcon({ id, className }: { id: string; className?: string }) {
   const d = BRAND_ICON_PATHS[id] ?? BRAND_ICON_PATHS["link"];

@@ -1,4 +1,4 @@
-import { Contact, Profile } from "@/data/profile";
+import { Contact, ModeId, Profile, Tab } from "@/data/profile";
 import { ProfileBook } from "@/lib/storage";
 
 export function saveContact(profile: Profile, contact: Contact, editing: boolean): Profile {
@@ -18,11 +18,26 @@ export function setArchived(profile: Profile, id: string, archived: boolean): Pr
   };
 }
 
+export function blankProfile(tabs: Tab[]): Profile {
+  return {
+    name: "",
+    firstName: "",
+    lastName: "",
+    company: "",
+    title: "",
+    bio: "",
+    initials: "",
+    tabs: JSON.parse(JSON.stringify(tabs)) as Tab[],
+    contacts: [],
+  };
+}
+
 export function createProfile(
   book: ProfileBook,
   label: string,
   source: Profile,
-  id = `p-${Date.now()}`
+  id = `p-${Date.now()}`,
+  mode: "duplicate" | "empty" = "duplicate"
 ): ProfileBook | null {
   const name = label.trim();
   if (!name) return null;
@@ -34,8 +49,44 @@ export function createProfile(
         id,
         label: name,
         isDefault: false,
-        profile: JSON.parse(JSON.stringify(source)) as Profile,
+        profile:
+          mode === "empty"
+            ? blankProfile(source.tabs)
+            : (JSON.parse(JSON.stringify(source)) as Profile),
       },
     ],
   };
+}
+
+export function renameProfile(book: ProfileBook, id: string, label: string): ProfileBook | null {
+  const name = label.trim();
+  if (!name || !book.profiles.some((slot) => slot.id === id)) return null;
+  return {
+    ...book,
+    profiles: book.profiles.map((slot) => (slot.id === id ? { ...slot, label: name } : slot)),
+  };
+}
+
+export function rememberRecent(ids: string[] | undefined, id: string): string[] {
+  return [id, ...(ids ?? []).filter((item) => item !== id)].slice(0, 5);
+}
+
+/** A search looks through every category. An empty search stays on the active tab. */
+export function matchingContacts(contacts: Contact[], mode: string, query: string): Contact[] {
+  const q = query.trim().toLowerCase();
+  return contacts.filter((contact) => {
+    if (contact.archived) return false;
+    if (!q && mode !== "all" && !contact.modes.includes(mode as ModeId)) return false;
+    if (!q) return true;
+    return `${contact.label} ${contact.hint} ${contact.value}`.toLowerCase().includes(q);
+  });
+}
+
+/** Favorites, with the open card kept in the list so it can be swiped away from. */
+export function qrQueue(contacts: Contact[], currentId: string): Contact[] {
+  const pinned = contacts.filter((contact) => contact.favorite && !contact.archived).slice(0, 5);
+  const current = contacts.find((contact) => contact.id === currentId && !contact.archived);
+  if (!current) return pinned;
+  if (pinned.some((contact) => contact.id === currentId)) return pinned;
+  return [current, ...pinned];
 }

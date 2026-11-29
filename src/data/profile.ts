@@ -71,6 +71,8 @@ export interface Profile {
   /** Editable tab names for the card list */
   tabs: Tab[];
   contacts: Contact[];
+  /** Last opened, copied, or shared cards on this profile. Newest first, at most 5. */
+  recentIds?: string[];
 }
 
 export const profile: Profile = {

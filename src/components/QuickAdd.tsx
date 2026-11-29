@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Contact, ContactType, Tab } from "@/data/profile";
 import { BRAND_ICON_PATHS, BrandIcon, iconForValue } from "@/components/icons";
 import { validateContactValue } from "@/lib/validate";
+import { suggestCard } from "@/lib/suggest";
 
 interface QuickAddProps {
   open: boolean;
@@ -52,6 +53,10 @@ export default function QuickAdd({
   const [tabId, setTabId] = useState(tabs[0]?.id ?? "business");
   const [icon, setIcon] = useState<string>("link");
   const [iconTouched, setIconTouched] = useState(false);
+  const [labelTouched, setLabelTouched] = useState(false);
+  const [hintTouched, setHintTouched] = useState(false);
+  const [tabTouched, setTabTouched] = useState(false);
+  const [typeTouched, setTypeTouched] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -70,6 +75,10 @@ export default function QuickAdd({
     );
     // While editing, respect the card's existing icon until the user changes it
     setIconTouched(editContact !== null);
+    setLabelTouched(editContact !== null);
+    setHintTouched(editContact !== null);
+    setTabTouched(editContact !== null);
+    setTypeTouched(editContact !== null);
     setError("");
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -90,12 +99,23 @@ export default function QuickAdd({
 
   const changeType = (t: QuickType) => {
     setType(t);
+    setTypeTouched(true);
     if (!iconTouched) setIcon(autoIcon(t, value));
+  };
+
+  const applySuggestion = (v: string) => {
+    const suggestion = suggestCard(v, tabs);
+    if (!suggestion) return;
+    if (!typeTouched) setType(suggestion.type);
+    if (!labelTouched) setLabel(suggestion.label);
+    if (!hintTouched) setHint(suggestion.hint);
+    if (!tabTouched) setTabId(suggestion.tabId as Tab["id"]);
+    if (!iconTouched) setIcon(suggestion.icon);
   };
 
   const changeValue = (v: string) => {
     setValue(v);
-    if (!iconTouched) setIcon(autoIcon(type, v));
+    applySuggestion(v);
   };
 
   const save = () => {
@@ -184,7 +204,10 @@ export default function QuickAdd({
               id="qa-label"
               className={inputCls}
               value={label}
-              onChange={(e) => setLabel(e.target.value)}
+              onChange={(e) => {
+                setLabelTouched(true);
+                setLabel(e.target.value);
+              }}
               placeholder={
                 type === "phone"
                   ? "Mobile"
@@ -217,7 +240,10 @@ export default function QuickAdd({
               id="qa-hint"
               className={inputCls}
               value={hint}
-              onChange={(e) => setHint(e.target.value)}
+              onChange={(e) => {
+                setHintTouched(true);
+                setHint(e.target.value);
+              }}
               placeholder="Short line shown under the name"
             />
           </div>
@@ -230,7 +256,10 @@ export default function QuickAdd({
                 id="qa-tab"
                 className={inputCls}
                 value={tabId}
-                onChange={(e) => setTabId(e.target.value as Tab["id"])}
+                onChange={(e) => {
+                  setTabTouched(true);
+                  setTabId(e.target.value as Tab["id"]);
+                }}
               >
                 {tabs.map((t) => (
                   <option key={t.id} value={t.id}>

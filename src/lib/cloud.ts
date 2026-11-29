@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
-import { decideSync } from "@/lib/sync-decision";
+import { cloudWritePlan, decideSync, guardAccountSwitch } from "@/lib/sync-decision";
 import {
-  BACKUP_KEY,
   bookToStored,
   clearCloudSeen,
   clearDirty,
@@ -13,6 +12,7 @@ import {
   ProfileBook,
   rememberCloudSeen,
   rememberSyncUser,
+  saveBackupBook,
   stashBookForUser,
   storeProfileBook,
   syncUserId,
@@ -24,33 +24,50 @@ function sameBook(a: ProfileBook, b: ProfileBook) {
   return JSON.stringify(bookToStored(a)) === JSON.stringify(bookToStored(b));
 }
 
-function backupBook(book: ProfileBook) {
-  try {
-    localStorage.setItem(BACKUP_KEY, JSON.stringify(bookToStored(book)));
-  } catch {
-    /* the chosen copy is still applied */
-  }
+function isUniqueViolation(error: { code?: string; message?: string }) {
+  return error.code === "23505" || /duplicate key/i.test(error.message ?? "");
 }
 
-async function upsertRow(userId: string, book: ProfileBook): Promise<string | null> {
+/**
+ * Insert, conditional update, or an explicit overwrite.
+ * The version check and the write are the same database statement.
+ */
+async function writeCloud(
+  userId: string,
+  book: ProfileBook,
+  seen: string | null,
+  force: boolean
+): Promise<"ok" | "conflict"> {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from(TABLE)
-    .upsert(
-      { user_id: userId, data: bookToStored(book) },
-      { onConflict: "user_id" }
-    )
-    .select("updated_at")
-    .single();
+  const plan = cloudWritePlan(seen, force);
+  const payload = { data: bookToStored(book), updated_at: new Date().toISOString() };
+
+  if (plan === "insert") {
+    const { data, error } = await supabase
+      .from(TABLE)
+      .insert({ user_id: userId, ...payload })
+      .select("updated_at")
+      .maybeSingle();
+    if (error) {
+      if (isUniqueViolation(error)) return "conflict";
+      throw error;
+    }
+    rememberCloudSeen(typeof data?.updated_at === "string" ? data.updated_at : null);
+    return "ok";
+  }
+
+  let query = supabase.from(TABLE).update(payload).eq("user_id", userId);
+  if (plan === "update-if-match" && seen) query = query.eq("updated_at", seen);
+  const { data, error } = await query.select("updated_at").maybeSingle();
   if (error) throw error;
-  const seen = typeof data?.updated_at === "string" ? data.updated_at : null;
-  rememberCloudSeen(seen);
-  return seen;
+  if (!data || typeof data.updated_at !== "string") return "conflict";
+  rememberCloudSeen(data.updated_at);
+  return "ok";
 }
 
 export type ReconcileResult = {
   book: ProfileBook | null;
-  status: "synced" | "conflict" | "empty-account";
+  status: "synced" | "conflict" | "empty-account" | "backup-failed";
 };
 
 /**
@@ -63,9 +80,18 @@ export type ReconcileResult = {
 export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
   const previous = syncUserId();
   const switching = !!previous && previous !== userId;
+  const current = loadProfileBook();
+  if (
+    guardAccountSwitch({
+      previousUserId: previous,
+      nextUserId: userId,
+      hasLocal: !!current,
+      stashOk: !switching || !current || stashBookForUser(previous!, current),
+    }) === "backup-failed"
+  ) {
+    return { book: current, status: "backup-failed" };
+  }
   if (switching) {
-    const local = loadProfileBook();
-    if (local) stashBookForUser(previous, local);
     clearDirty();
     clearCloudSeen();
   }
@@ -97,7 +123,11 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
 
   if (!data || !cloud) {
     if (local) {
-      await upsertRow(userId, local);
+      const wrote = await writeCloud(userId, local, null, false);
+      if (wrote === "conflict") {
+        rememberSyncUser(userId);
+        return { book: local, status: "conflict" };
+      }
       clearDirty();
     }
     rememberSyncUser(userId);
@@ -113,7 +143,11 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
   });
 
   if (choice === "upload" && local) {
-    await upsertRow(userId, local);
+    const wrote = await writeCloud(userId, local, updatedAt, false);
+    if (wrote === "conflict") {
+      rememberSyncUser(userId);
+      return { book: local, status: "conflict" };
+    }
     clearDirty();
     rememberSyncUser(userId);
     return { book: local, status: "synced" };
@@ -124,7 +158,9 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
     return { book: local, status: "conflict" };
   }
 
-  if (local && !sameBook(local, cloud)) backupBook(local);
+  if (local && !sameBook(local, cloud) && !saveBackupBook(local)) {
+    return { book: local, status: "backup-failed" };
+  }
   storeProfileBook(cloud);
   clearDirty();
   if (updatedAt) rememberCloudSeen(updatedAt);
@@ -136,22 +172,10 @@ export async function upsertCloudBook(
   userId: string,
   book: ProfileBook,
   force = false
-): Promise<"ok" | "conflict"> {
+): Promise<"ok" | "conflict" | "backup-failed"> {
   const supabase = createClient();
-  if (!force) {
-    const seen = cloudSeenAt();
-    if (seen) {
-      const { data, error } = await supabase
-        .from(TABLE)
-        .select("updated_at")
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (error) throw error;
-      if (data && typeof data.updated_at === "string" && data.updated_at !== seen) {
-        return "conflict";
-      }
-    }
-  } else {
+  const seen = cloudSeenAt();
+  if (force) {
     const { data, error } = await supabase
       .from(TABLE)
       .select("data")
@@ -159,10 +183,11 @@ export async function upsertCloudBook(
       .maybeSingle();
     if (error) throw error;
     const cloud = data ? parseStoredBook(data.data) : null;
-    if (cloud && !sameBook(book, cloud)) backupBook(cloud);
+    if (cloud && !sameBook(book, cloud) && !saveBackupBook(cloud)) return "backup-failed";
+    if (!data) return writeCloud(userId, book, null, false);
+    return writeCloud(userId, book, seen, true);
   }
-  await upsertRow(userId, book);
-  return "ok";
+  return writeCloud(userId, book, seen, false);
 }
 
 export async function replaceWithCloud(userId: string): Promise<ProfileBook | null> {
@@ -177,7 +202,9 @@ export async function replaceWithCloud(userId: string): Promise<ProfileBook | nu
   const cloud = parseStoredBook(data.data);
   if (!cloud) return null;
   const local = loadProfileBook();
-  if (local && !sameBook(local, cloud)) backupBook(local);
+  if (local && !sameBook(local, cloud) && !saveBackupBook(local)) {
+    throw new Error("backup");
+  }
   storeProfileBook(cloud);
   clearDirty();
   if (typeof data.updated_at === "string") rememberCloudSeen(data.updated_at);
@@ -194,6 +221,7 @@ export async function deleteCloudBook(userId: string) {
 /**
  * When this device has no unsent edits, take a newer cloud copy.
  * Returns the book that replaced the local one, or null when nothing changed.
+ * Throws when the local copy would be replaced and a backup cannot be saved.
  */
 export async function pullNewerCloud(userId: string): Promise<ProfileBook | null> {
   if (isDirty()) return null;
@@ -216,7 +244,7 @@ export async function pullNewerCloud(userId: string): Promise<ProfileBook | null
     return null;
   }
   if (isDirty()) return null;
-  if (local) backupBook(local);
+  if (local && !saveBackupBook(local)) throw new Error("backup");
   storeProfileBook(cloud);
   clearDirty();
   rememberCloudSeen(data.updated_at);

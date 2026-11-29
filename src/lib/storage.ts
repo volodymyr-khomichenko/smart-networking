@@ -49,6 +49,8 @@ function normalize(profile: Profile): Profile {
     delete profile.share;
   }
   if (!Array.isArray(profile.contacts)) profile.contacts = [];
+  if (!Array.isArray(profile.recentIds)) delete profile.recentIds;
+  else profile.recentIds = profile.recentIds.filter((id) => typeof id === "string").slice(0, 5);
   return profile;
 }
 
@@ -199,11 +201,12 @@ function userBookKey(userId: string): string {
   return `smart-networking-book-user-${userId}`;
 }
 
-export function stashBookForUser(userId: string, book: ProfileBook): void {
+export function stashBookForUser(userId: string, book: ProfileBook): boolean {
   try {
     localStorage.setItem(userBookKey(userId), JSON.stringify(bookToStored(book)));
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 
