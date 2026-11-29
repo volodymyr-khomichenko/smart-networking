@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Contact, ContactType, Tab } from "@/data/profile";
 import { BRAND_ICON_PATHS, BrandIcon, iconForValue } from "@/components/icons";
+import { validateContactValue } from "@/lib/validate";
 
 interface QuickAddProps {
   open: boolean;
@@ -51,6 +52,7 @@ export default function QuickAdd({
   const [tabId, setTabId] = useState(tabs[0]?.id ?? "business");
   const [icon, setIcon] = useState<string>("link");
   const [iconTouched, setIconTouched] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -68,6 +70,7 @@ export default function QuickAdd({
     );
     // While editing, respect the card's existing icon until the user changes it
     setIconTouched(editContact !== null);
+    setError("");
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -97,15 +100,19 @@ export default function QuickAdd({
 
   const save = () => {
     if (!canSave) return;
-    const raw = value.trim();
-    const normalized =
-      type === "url" && !raw.startsWith("http") ? `https://${raw}` : raw;
+    const checked = validateContactValue(type, value);
+    if (checked.error) {
+      setError(checked.error);
+      return;
+    }
+    const normalized = checked.value;
     const defaultHint =
       type === "email"
         ? "Email me"
         : type === "phone"
           ? "Call or text me"
           : normalized.replace(/^https?:\/\//, "");
+    setError("");
     onSubmit({
       id: editContact?.id ?? `custom-${Date.now()}`,
       label: label.trim(),
@@ -200,6 +207,7 @@ export default function QuickAdd({
               placeholder={TYPE_META[type].placeholder}
               inputMode={TYPE_META[type].inputMode}
             />
+            {error ? <p className="mt-2 text-xs text-red-500">{error}</p> : null}
           </div>
           <div>
             <label htmlFor="qa-hint" className={labelCls}>

@@ -6,11 +6,13 @@
 // ---------------------------------------------------------------------------
 
 import { DEFAULT_TABS, Profile, splitName } from "@/data/profile";
+import { validateContactValue } from "@/lib/validate";
 
 const KEY = "smart-networking-profile-v1";
 export const BACKUP_KEY = "smart-networking-profile-backup-before-sync";
 const DIRTY_KEY = "smart-networking-profile-dirty";
 const CLOUD_SEEN_KEY = "smart-networking-cloud-seen-at";
+const SYNC_USER_KEY = "smart-networking-sync-user";
 const DEFAULT_ID = "default";
 
 export interface SavedProfile {
@@ -120,11 +122,12 @@ export function loadProfileBook(): ProfileBook | null {
   }
 }
 
-export function storeProfileBook(book: ProfileBook): void {
+export function storeProfileBook(book: ProfileBook): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(bookToStored(book)));
+    return true;
   } catch {
-    /* storage may be unavailable (private mode) — editing still works in memory */
+    return false;
   }
 }
 
@@ -176,6 +179,44 @@ export function clearCloudSeen(): void {
   }
 }
 
+export function syncUserId(): string | null {
+  try {
+    return localStorage.getItem(SYNC_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberSyncUser(userId: string): void {
+  try {
+    localStorage.setItem(SYNC_USER_KEY, userId);
+  } catch {
+    /* ignore */
+  }
+}
+
+function userBookKey(userId: string): string {
+  return `smart-networking-book-user-${userId}`;
+}
+
+export function stashBookForUser(userId: string, book: ProfileBook): void {
+  try {
+    localStorage.setItem(userBookKey(userId), JSON.stringify(bookToStored(book)));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadStashedBook(userId: string): ProfileBook | null {
+  try {
+    const raw = localStorage.getItem(userBookKey(userId));
+    if (!raw) return null;
+    return parseStoredBook(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 export function hasBackupBook(): boolean {
   try {
     return localStorage.getItem(BACKUP_KEY) !== null;
@@ -202,6 +243,15 @@ export function clearBackupBook(): void {
   }
 }
 
+export function saveBackupBook(book: ProfileBook): boolean {
+  try {
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(bookToStored(book)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function loadStoredProfile(): Profile | null {
   return loadProfileBook()?.profiles.find((slot) => slot.id === loadProfileBook()?.activeId)?.profile ?? null;
 }
@@ -223,6 +273,69 @@ export function clearStoredProfile(): void {
 
 export function profileToFile(profile: Profile): string {
   return JSON.stringify({ version: 1, profile }, null, 2);
+}
+
+export function bookToFile(book: ProfileBook): string {
+  return JSON.stringify(bookToStored(book), null, 2);
+}
+
+function scrubProfile(profile: Profile): { profile: Profile; error: string | null } {
+  const contacts = [];
+  for (const contact of profile.contacts) {
+    if (contact.type === "vcard") {
+      contacts.push(contact);
+      continue;
+    }
+    if (!contact.value.trim()) {
+      return {
+        profile,
+        error: `${contact.label || "A card"} is missing its link.`,
+      };
+    }
+    const checked = validateContactValue(contact.type, contact.value);
+    if (checked.error) {
+      return { profile, error: `${contact.label || "A card"}: ${checked.error}` };
+    }
+    contacts.push({ ...contact, value: checked.value });
+  }
+  return { profile: { ...profile, contacts }, error: null };
+}
+
+export type ImportParse =
+  | { ok: true; kind: "profile"; profile: Profile }
+  | { ok: true; kind: "book"; book: ProfileBook }
+  | { ok: false; error: string };
+
+/** Accepts a version-2 book, a version-1 card, or a bare profile. */
+export function parseImport(raw: string): ImportParse {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: "That file is not a Smart Networking card." };
+  }
+  if (!data || typeof data !== "object") {
+    return { ok: false, error: "That file is not a Smart Networking card." };
+  }
+  const record = data as { version?: number; profiles?: unknown };
+
+  if (record.version === 2 && Array.isArray(record.profiles)) {
+    const book = parseStoredBook(data);
+    if (!book) return { ok: false, error: "That file is not a full profile backup." };
+    const profiles = [];
+    for (const slot of book.profiles) {
+      const scrubbed = scrubProfile(slot.profile);
+      if (scrubbed.error) return { ok: false, error: scrubbed.error };
+      profiles.push({ ...slot, profile: scrubbed.profile });
+    }
+    return { ok: true, kind: "book", book: { ...book, profiles } };
+  }
+
+  const profile = parseImportedProfile(raw);
+  if (!profile) return { ok: false, error: "That file is not a Smart Networking card." };
+  const scrubbed = scrubProfile(profile);
+  if (scrubbed.error) return { ok: false, error: scrubbed.error };
+  return { ok: true, kind: "profile", profile: scrubbed.profile };
 }
 
 /** Accepts the export file, or a bare profile object. Returns null if the shape is wrong. */

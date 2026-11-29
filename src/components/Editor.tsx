@@ -12,16 +12,19 @@ import {
 } from "@/data/profile";
 import { BRAND_ICON_PATHS, BrandIcon } from "@/components/icons";
 import AccountBar from "@/components/AccountBar";
+import { validateContactValue } from "@/lib/validate";
 import type { User } from "@supabase/supabase-js";
 
 interface EditorProps {
   initial: Profile;
   isCustom: boolean;
-  onSave: (profile: Profile) => void;
+  onSave: (profile: Profile) => boolean;
   onReset: () => void;
   onClose: () => void;
   onExport?: () => void;
+  onExportAll?: () => void;
   onImport?: (file: File) => void;
+  onImportAll?: (file: File) => void;
   importError?: string;
   canRestoreBackup?: boolean;
   onRestoreBackup?: () => void;
@@ -55,7 +58,9 @@ export default function Editor({
   onReset,
   onClose,
   onExport,
+  onExportAll,
   onImport,
+  onImportAll,
   importError,
   canRestoreBackup,
   onRestoreBackup,
@@ -84,6 +89,9 @@ export default function Editor({
     [draft.contacts]
   );
   const fileRef = useRef<HTMLInputElement>(null);
+  const allFileRef = useRef<HTMLInputElement>(null);
+  const [cardErrors, setCardErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
 
   const setField = (
     field: "name" | "title" | "bio" | "initials" | "company",
@@ -165,6 +173,35 @@ export default function Editor({
     const split = splitName(name);
     const firstName = draft.firstName.trim() || split.firstName;
     const lastName = draft.lastName.trim() || split.lastName;
+    const nextErrors: Record<string, string> = {};
+    const contacts: Profile["contacts"] = [];
+    for (const card of draft.contacts) {
+      const hasText = card.label.trim() || card.value.trim();
+      if (!hasText && card.type !== "vcard") continue;
+      if (card.type !== "vcard" && !card.label.trim()) {
+        nextErrors[card.id] = "Add a name.";
+        contacts.push(card);
+        continue;
+      }
+      let value = card.value.trim();
+      if (card.type !== "vcard") {
+        const checked = validateContactValue(card.type, card.value);
+        if (checked.error) nextErrors[card.id] = checked.error;
+        else value = checked.value;
+      }
+      contacts.push({
+        ...card,
+        label: card.label.trim(),
+        hint: card.hint.trim(),
+        value,
+        modes: card.modes.length ? card.modes : ["business" as ModeId],
+      });
+    }
+    setCardErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError("Fix the highlighted cards before saving.");
+      return;
+    }
     const cleaned: Profile = {
       ...draft,
       firstName,
@@ -180,17 +217,12 @@ export default function Editor({
         ...t,
         label: t.label.trim() || t.id,
       })),
-      contacts: draft.contacts
-        .filter((c) => c.label.trim() && (c.type === "vcard" || c.value.trim()))
-        .map((c) => ({
-          ...c,
-          label: c.label.trim(),
-          hint: c.hint.trim(),
-          value: c.value.trim(),
-          modes: c.modes.length ? c.modes : ["business" as ModeId],
-        })),
+      contacts,
     };
-    onSave(cleaned);
+    setFormError("");
+    if (!onSave(cleaned)) {
+      setFormError("Couldn't save on this device.");
+    }
   };
 
   return (
@@ -418,6 +450,9 @@ export default function Editor({
                   }
                 />
               )}
+              {cardErrors[c.id] ? (
+                <p className="mt-2 text-xs text-red-500">{cardErrors[c.id]}</p>
+              ) : null}
               <input
                 aria-label="Short description"
                 className={`${inputCls} mt-2`}
@@ -491,6 +526,15 @@ export default function Editor({
                 Export card
               </button>
             )}
+            {onExportAll && (
+              <button
+                type="button"
+                onClick={onExportAll}
+                className="underline decoration-line underline-offset-2 hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+              >
+                Export all profiles
+              </button>
+            )}
             {onImport && (
               <button
                 type="button"
@@ -500,13 +544,22 @@ export default function Editor({
                 Import card
               </button>
             )}
+            {onImportAll && (
+              <button
+                type="button"
+                onClick={() => allFileRef.current?.click()}
+                className="underline decoration-line underline-offset-2 hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+              >
+                Import all profiles
+              </button>
+            )}
             {canRestoreBackup && onRestoreBackup && (
               <button
                 type="button"
                 onClick={onRestoreBackup}
                 className="underline decoration-line underline-offset-2 hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
               >
-                Restore pre-sync backup
+                Restore backup
               </button>
             )}
             <input
@@ -517,6 +570,17 @@ export default function Editor({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file && onImport) onImport(file);
+                e.target.value = "";
+              }}
+            />
+            <input
+              ref={allFileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file && onImportAll) onImportAll(file);
                 e.target.value = "";
               }}
             />
@@ -551,6 +615,9 @@ export default function Editor({
             Save
           </button>
         </div>
+        {formError ? (
+          <p className="mx-auto w-full max-w-md px-4 pb-3 text-center text-xs text-red-500">{formError}</p>
+        ) : null}
       </div>
     </div>
   );

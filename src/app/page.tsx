@@ -9,6 +9,7 @@ import {
   profile as demoProfile,
 } from "@/data/profile";
 import {
+  bookToFile,
   clearBackupBook,
   clearDirty,
   clearStoredProfile,
@@ -17,12 +18,20 @@ import {
   loadBackupBook,
   loadProfileBook,
   markDirty,
-  parseImportedProfile,
+  parseImport,
   ProfileBook,
   profileToFile,
+  saveBackupBook,
   storeProfileBook,
 } from "@/lib/storage";
-import { deleteCloudBook, pullNewerCloud, reconcileCloud, upsertCloudBook } from "@/lib/cloud";
+import { createProfile, saveContact, setArchived } from "@/lib/profile-edits";
+import {
+  deleteCloudBook,
+  pullNewerCloud,
+  reconcileCloud,
+  replaceWithCloud,
+  upsertCloudBook,
+} from "@/lib/cloud";
 import { createClient } from "@/lib/supabase/client";
 import { saveContactCard } from "@/lib/card";
 import ProfileCard from "@/components/ProfileCard";
@@ -92,7 +101,8 @@ export default function Home() {
   const [draftName, setDraftName] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "error">("idle");
+  const [syncStatus, setSyncStatus] = useState<"idle" | "syncing" | "synced" | "error" | "conflict">("idle");
+  const [saveError, setSaveError] = useState("");
   const [canRestoreBackup, setCanRestoreBackup] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef(book);
@@ -109,6 +119,7 @@ export default function Home() {
   const retryRef = useRef<() => void>(() => {});
   const pullRef = useRef<() => Promise<void>>(async () => {});
   const pulling = useRef(false);
+  const conflictRef = useRef(false);
 
   const cancelSyncTimer = () => {
     if (syncTimer.current) window.clearTimeout(syncTimer.current);
@@ -118,11 +129,18 @@ export default function Home() {
   const pushCloud = async (next: ProfileBook) => {
     const userId = userIdRef.current;
     const epoch = syncEpoch.current;
-    if (!userId || !cloudReady.current) return;
+    if (!userId || !cloudReady.current || conflictRef.current) return;
     setSyncStatus("syncing");
     try {
-      await upsertCloudBook(userId, next);
+      const result = await upsertCloudBook(userId, next);
       if (syncEpoch.current !== epoch || userIdRef.current !== userId) return;
+      if (result === "conflict") {
+        conflictRef.current = true;
+        setSyncStatus("conflict");
+        setCanRestoreBackup(hasBackupBook());
+        return;
+      }
+      conflictRef.current = false;
       if (pendingBook.current === next) pendingBook.current = null;
       if (!pendingBook.current) clearDirty();
       setSyncStatus(pendingBook.current ? "syncing" : "synced");
@@ -164,11 +182,28 @@ export default function Home() {
     const started = bookRef.current;
     setSyncStatus("syncing");
     reconcileCloud(userId)
-      .then((next) => {
+      .then((result) => {
         if (userIdRef.current !== userId) return;
         cloudReady.current = true;
         syncedFor.current = userId;
         setCanRestoreBackup(hasBackupBook());
+        if (result.status === "conflict") {
+          conflictRef.current = true;
+          if (result.book && bookRef.current === started) setBook(result.book);
+          setSyncStatus("conflict");
+          return;
+        }
+        conflictRef.current = false;
+        if (result.status === "empty-account") {
+          const fresh = demoBook();
+          setBook(fresh);
+          storeProfileBook(fresh);
+          clearDirty();
+          pendingBook.current = null;
+          setIsCustom(false);
+          setSyncStatus("synced");
+          return;
+        }
         if (bookRef.current !== started) {
           storeProfileBook(bookRef.current);
           markDirty();
@@ -176,8 +211,8 @@ export default function Home() {
           void pushCloud(bookRef.current);
           return;
         }
-        if (next) {
-          setBook(next);
+        if (result.book) {
+          setBook(result.book);
           setIsCustom(true);
         }
         setSyncStatus("synced");
@@ -196,7 +231,7 @@ export default function Home() {
 
   const retrySync = () => {
     const userId = userIdRef.current;
-    if (!userId) return;
+    if (!userId || conflictRef.current) return;
     if (!cloudReady.current) {
       runReconcileRef.current(userId);
       return;
@@ -212,7 +247,7 @@ export default function Home() {
   const pullNewer = async () => {
     const userId = userIdRef.current;
     if (!userId || !cloudReady.current || reconcileInFlight.current || pulling.current) return;
-    if (isDirty() || pendingBook.current) return;
+    if (conflictRef.current || isDirty() || pendingBook.current) return;
     pulling.current = true;
     const started = bookRef.current;
     try {
@@ -285,7 +320,10 @@ export default function Home() {
       if (document.visibilityState === "hidden") void flushRef.current();
       else void pullRef.current();
     };
-    const onRetry = () => retryRef.current();
+    const onRetry = () => {
+      retryRef.current();
+      void pullRef.current();
+    };
     const onFocus = () => {
       retryRef.current();
       void pullRef.current();
@@ -308,11 +346,15 @@ export default function Home() {
     book.profiles.find((slot) => slot.id === book.activeId) ?? book.profiles[0];
   const profile = current.profile;
 
-  const write = (next: ProfileBook) => {
+  const write = (next: ProfileBook): boolean => {
     setBook(next);
-    storeProfileBook(next);
+    const saved = storeProfileBook(next);
+    setSaveError(
+      saved ? "" : "Couldn't save on this device. Changes may disappear if you reload."
+    );
     setIsCustom(true);
-    scheduleCloudSave(next);
+    if (saved) scheduleCloudSave(next);
+    return saved;
   };
 
   const closeLayers = () => {
@@ -359,14 +401,13 @@ export default function Home() {
     [profile.contacts]
   );
 
-  const persist = (next: Profile) => {
+  const persist = (next: Profile) =>
     write({
       ...book,
       profiles: book.profiles.map((slot) =>
         slot.id === current.id ? { ...slot, profile: next } : slot
       ),
     });
-  };
 
   const switchProfile = (id: string) => {
     if (id === current.id) return;
@@ -375,23 +416,10 @@ export default function Home() {
   };
 
   const commitDraft = () => {
-    const label = draftName.trim();
-    if (!label) return;
-    const source =
-      book.profiles.find((slot) => slot.isDefault)?.profile ?? profile;
-    const id = `p-${Date.now()}`;
-    write({
-      activeId: id,
-      profiles: [
-        ...book.profiles,
-        {
-          id,
-          label,
-          isDefault: false,
-          profile: JSON.parse(JSON.stringify(source)) as Profile,
-        },
-      ],
-    });
+    const source = book.profiles.find((slot) => slot.isDefault)?.profile ?? profile;
+    const next = createProfile(book, draftName, source);
+    if (!next) return;
+    write(next);
     setDraftName("");
     setDrafting(false);
     setMenuOpen(false);
@@ -442,30 +470,21 @@ export default function Home() {
   };
 
   const handleArchive = (contact: Contact) =>
-    patchContact(contact.id, { archived: true });
+    persist(setArchived(profile, contact.id, true));
 
   const handleRestore = (contact: Contact) =>
-    patchContact(contact.id, { archived: false });
+    persist(setArchived(profile, contact.id, false));
 
   const handleQuickSubmit = (contact: Contact) => {
-    if (editingCard) {
-      persist({
-        ...profile,
-        contacts: profile.contacts.map((c) =>
-          c.id === contact.id ? contact : c
-        ),
-      });
-      setEditingCard(null);
-    } else {
-      // New cards go to the top of the list
-      persist({ ...profile, contacts: [contact, ...profile.contacts] });
-      setMode("all");
-    }
+    persist(saveContact(profile, contact, editingCard !== null));
+    if (editingCard) setEditingCard(null);
+    else setMode("all");
   };
 
   const handleSave = (next: Profile) => {
-    persist(next);
-    setEditing(false);
+    const saved = persist(next);
+    if (saved) setEditing(false);
+    return saved;
   };
 
   const handleReset = () => {
@@ -479,9 +498,12 @@ export default function Home() {
         if (!ok) return;
         const resetBook = demoBook();
         setBook(resetBook);
-        storeProfileBook(resetBook);
+        const saved = storeProfileBook(resetBook);
+        setSaveError(
+          saved ? "" : "Couldn't save on this device. Changes may disappear if you reload."
+        );
         setIsCustom(false);
-        scheduleCloudSave(resetBook);
+        if (saved) scheduleCloudSave(resetBook);
         void flushRef.current();
       } else {
         clearStoredProfile();
@@ -534,24 +556,94 @@ export default function Home() {
     setEditing(false);
   };
 
-  const handleExport = () => {
-    const blob = new Blob([profileToFile(profile)], { type: "application/json" });
+  const downloadJson = (filename: string, contents: string) => {
+    const blob = new Blob([contents], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "smart-networking-card.json";
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const handleImport = async (file: File) => {
-    const next = parseImportedProfile(await file.text());
-    if (!next) {
-      setImportError("That file is not a Smart Networking card.");
+  const handleExport = () => {
+    downloadJson("smart-networking-card.json", profileToFile(profile));
+  };
+
+  const handleExportAll = () => {
+    downloadJson("smart-networking-profiles.json", bookToFile(book));
+  };
+
+  const importParsed = async (file: File, expected: "profile" | "book") => {
+    const parsed = parseImport(await file.text());
+    if (!parsed.ok) {
+      setImportError(parsed.error);
       return;
     }
+    if (parsed.kind !== expected) {
+      setImportError(
+        expected === "profile"
+          ? "This file contains every profile. Use Import all profiles."
+          : "This file is one profile. Use Import card."
+      );
+      return;
+    }
+    if (!saveBackupBook(book)) {
+      setImportError("Couldn't save a backup, so nothing was imported.");
+      return;
+    }
+    setCanRestoreBackup(true);
     setImportError("");
-    persist(next);
+    if (parsed.kind === "profile") persist(parsed.profile);
+    else write(parsed.book);
+  };
+
+  const handleImport = (file: File) => {
+    void importParsed(file, "profile");
+  };
+
+  const handleImportAll = (file: File) => {
+    void importParsed(file, "book");
+  };
+
+  const keepThisDevice = async () => {
+    const userId = userIdRef.current;
+    if (!userId) return;
+    setSyncStatus("syncing");
+    try {
+      const result = await upsertCloudBook(userId, bookRef.current, true);
+      if (result !== "ok") {
+        conflictRef.current = true;
+        setSyncStatus("conflict");
+        return;
+      }
+      conflictRef.current = false;
+      pendingBook.current = null;
+      clearDirty();
+      setCanRestoreBackup(hasBackupBook());
+      setSyncStatus("synced");
+    } catch {
+      setSyncStatus("error");
+    }
+  };
+
+  const useCloudCopy = async () => {
+    const userId = userIdRef.current;
+    if (!userId) return;
+    setSyncStatus("syncing");
+    try {
+      const next = await replaceWithCloud(userId);
+      conflictRef.current = false;
+      pendingBook.current = null;
+      if (next) {
+        setBook(next);
+        setIsCustom(true);
+      }
+      setCanRestoreBackup(hasBackupBook());
+      setSyncStatus("synced");
+    } catch {
+      setSyncStatus("error");
+    }
   };
 
   return (
@@ -642,6 +734,46 @@ export default function Home() {
           </div>
         )}
       </div>
+      {saveError ? (
+        <p className="mb-4 rounded-xl border border-red-500 px-3 py-2 text-center text-xs font-semibold text-red-500">
+          {saveError}
+        </p>
+      ) : null}
+      {user ? (
+        <div
+          className={`mb-4 rounded-xl border px-3 py-2 text-center text-xs font-semibold ${
+            syncStatus === "error" || syncStatus === "conflict"
+              ? "border-red-500 text-red-500"
+              : "border-line text-ink-soft"
+          }`}
+        >
+          {syncStatus === "conflict"
+            ? "This device and the cloud both changed. Choose which copy to keep."
+            : syncStatus === "error"
+              ? "Not synced. Will retry when you're back online."
+              : syncStatus === "syncing"
+                ? "Syncing…"
+                : "Synced"}
+          {syncStatus === "conflict" ? (
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void keepThisDevice()}
+                className="flex-1 rounded-lg bg-ink px-2 py-2 text-white"
+              >
+                Keep this device
+              </button>
+              <button
+                type="button"
+                onClick={() => void useCloudCopy()}
+                className="flex-1 rounded-lg border border-line px-2 py-2 text-ink"
+              >
+                Use cloud copy
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <ProfileCard
         profile={profile}
         onEdit={() => setEditing(true)}
@@ -731,11 +863,13 @@ export default function Home() {
         ) : null}
         {user ? (
           <span className="block mt-1">
-            {syncStatus === "error"
-              ? "Not synced, will retry"
-              : syncStatus === "syncing"
-                ? "Syncing"
-                : "Synced"}
+            {syncStatus === "conflict"
+              ? "Sync needs a choice"
+              : syncStatus === "error"
+                ? "Not synced. Will retry when you're back online."
+                : syncStatus === "syncing"
+                  ? "Syncing…"
+                  : "Synced"}
           </span>
         ) : isCustom ? (
           <span className="block mt-1">Showing your local profile</span>
@@ -774,7 +908,9 @@ export default function Home() {
           onReset={handleReset}
           onClose={() => setEditing(false)}
           onExport={handleExport}
+          onExportAll={handleExportAll}
           onImport={handleImport}
+          onImportAll={handleImportAll}
           importError={importError}
           canRestoreBackup={canRestoreBackup}
           onRestoreBackup={handleRestoreBackup}
