@@ -1,27 +1,81 @@
 @import "tailwindcss";
 
 @theme {
-  /* Badge palette */
-  --color-paper: #eceef1; /* venue-hall gray */
+  --color-paper: #f4f6fa;
   --color-card: #ffffff;
-  --color-ink: #14161a;
-  --color-ink-soft: #5b6069;
-  --color-lanyard: #2f52e0; /* lanyard blue */
-  --color-lanyard-soft: #e6ebfc;
-  --color-line: #dcdfe4;
+  --color-ink: #111827;
+  --color-ink-soft: #526071;
+  --color-lanyard: #2449d8;
+  --color-lanyard-soft: #e9eeff;
+  --color-line: #dce1ea;
+  --color-control-line: #8793a5;
+  --color-danger: #b42318;
 
-  --font-display: "Space Grotesk Variable", system-ui, sans-serif;
-  --font-body: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Roboto Variable", Arial, sans-serif;
+  --font-body: "Roboto Variable", Arial, sans-serif;
 }
 
-html {
-  background: var(--color-paper);
+@layer base {
+  html {
+    color-scheme: light;
+    background: var(--color-paper);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
+
+  body {
+    font-family: var(--font-body);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-lanyard);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled), summary { cursor: pointer; }
 }
 
-body {
-  font-family: var(--font-body);
-  color: var(--color-ink);
-  -webkit-font-smoothing: antialiased;
+@layer components {
+  .surface {
+    @apply rounded-xl border border-line bg-card;
+  }
+
+  .button {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-sm px-3 py-2 text-center text-sm font-semibold;
+  }
+
+  .button-primary {
+    @apply bg-lanyard text-white hover:bg-[#1c3cba] disabled:opacity-50;
+  }
+
+  .button-secondary {
+    @apply border border-control-line bg-card text-ink hover:border-lanyard hover:text-lanyard;
+  }
+
+  .field {
+    @apply min-h-11 w-full min-w-0 rounded-md border border-control-line bg-card px-3 py-2 text-base text-ink placeholder:text-ink-soft focus:border-lanyard;
+  }
+
+  .safe-inline {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+
+  .safe-screen {
+    padding-block: calc(1.5rem + var(--safe-top)) calc(1.5rem + var(--safe-bottom));
+  }
+
+  .dialog-viewport {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--viewport-top, 0px);
+    height: var(--viewport-height, 100dvh);
+    overscroll-behavior: contain;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

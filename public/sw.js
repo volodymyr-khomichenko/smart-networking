@@ -1,6 +1,6 @@
 // Smart Networking — offline support.
 // Cache-first for same-origin GET requests with background refresh.
-const CACHE = "smart-networking-v22";
+const CACHE = "smart-networking-v23";
 const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

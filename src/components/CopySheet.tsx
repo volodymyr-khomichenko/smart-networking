@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FormField, formFields, Profile } from "@/data/profile";
 import { copyText } from "@/lib/clipboard";
+import { useDialog } from "@/components/useDialog";
 
 interface CopySheetProps {
   profile: Profile;
@@ -15,15 +16,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState("");
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [onClose]);
+  const dialogRef = useDialog();
 
   const copyField = async (field: FormField) => {
     if (!field.value) return;
@@ -39,24 +32,27 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Copy for forms"
-      className="fixed inset-0 z-50 overflow-y-auto bg-paper"
+      className="dialog-viewport z-50 overflow-y-auto bg-paper outline-none"
+      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
     >
-      <div className="mx-auto w-full max-w-md px-4 pb-12 pt-6">
+      <div className="safe-inline safe-screen mx-auto w-full max-w-md">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-semibold">Copy for forms</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-line bg-card px-3 py-2 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+            className="button button-secondary"
           >
             Close
           </button>
         </div>
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-          Tap a line to copy just that value, then paste it into the registration form.
+          Select a field to copy it.
         </p>
         {copyError && <p role="status" className="mt-2 text-sm text-ink-soft">{copyError}</p>}
 
@@ -67,7 +63,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
             return (
               <div
                 key={field.id}
-                className="flex items-center gap-3 rounded-xl border border-line bg-card px-4 py-3"
+                className="surface flex items-center gap-3 px-4 py-2.5"
               >
                 <button
                   type="button"
@@ -79,7 +75,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
                     {field.label}
                   </span>
                   <span
-                    className={`mt-0.5 block text-base leading-snug ${
+                    className={`mt-0.5 block text-base leading-snug [overflow-wrap:anywhere] ${
                       empty ? "text-ink-soft" : "text-ink"
                     }`}
                   >
@@ -90,7 +86,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
                   <button
                     type="button"
                     onClick={onEdit}
-                    className="shrink-0 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-ink-soft transition-colors hover:border-lanyard hover:text-lanyard"
+                    className="button button-secondary shrink-0"
                   >
                     Add
                   </button>

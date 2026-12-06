@@ -1,53 +1,54 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import "@fontsource-variable/space-grotesk";
-import "@fontsource-variable/inter";
+import "@fontsource-variable/roboto";
 import "./globals.css";
 import RegisterSW from "@/components/RegisterSW";
+import { PRODUCT_NAME, SEO_DESCRIPTION, SEO_TITLE, SITE_URL, TAGLINE } from "@/lib/site";
 
-const SITE_URL = "https://smart-networking.khomichenko.com";
-const TITLE = "Smart Networking — All Your Links. Ready to Share.";
-const DESCRIPTION =
-  "Keep your social profiles, contact details and favorite links in one place. Share anything instantly with a QR code.";
+const socialImage = { url: "/og.png", width: 1200, height: 630, alt: `${PRODUCT_NAME}. ${TAGLINE}` };
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: TITLE,
-  description: DESCRIPTION,
+  applicationName: PRODUCT_NAME,
+  title: SEO_TITLE,
+  description: SEO_DESCRIPTION,
+  alternates: { canonical: SITE_URL },
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
-      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48", type: "image/x-icon" },
       { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
       { url: "/icon-512.png", type: "image/png", sizes: "512x512" },
     ],
-    apple: "/apple-touch-icon.png",
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
   },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Smart Networking",
+    title: PRODUCT_NAME,
   },
   openGraph: {
-    title: TITLE,
-    description: DESCRIPTION,
+    title: SEO_TITLE,
+    description: SEO_DESCRIPTION,
     url: SITE_URL,
-    siteName: "Smart Networking",
+    siteName: PRODUCT_NAME,
     type: "website",
-    images: [{ url: "/icon-512.png", width: 512, height: 512, alt: "Smart Networking" }],
+    images: [socialImage],
   },
   twitter: {
-    card: "summary",
-    title: TITLE,
-    description: DESCRIPTION,
-    images: ["/icon-512.png"],
+    card: "summary_large_image",
+    title: SEO_TITLE,
+    description: SEO_DESCRIPTION,
+    images: [socialImage],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#eceef1",
+  themeColor: "#f4f6fa",
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({

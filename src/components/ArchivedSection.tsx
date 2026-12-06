@@ -27,7 +27,7 @@ export default function ArchivedSection({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between rounded-lg bg-line/50 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft transition-colors hover:bg-line"
+        className="flex min-h-11 w-full items-center justify-between rounded-md border border-line bg-card px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-ink-soft transition-colors hover:bg-line"
       >
         <span>Archived cards ({contacts.length})</span>
         <svg

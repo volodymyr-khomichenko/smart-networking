@@ -752,7 +752,7 @@ export default function Home() {
       );
     }
     return withInstallHint(
-      <main className="mx-auto max-w-md px-4 py-12 text-center text-sm text-ink-soft">
+      <main className="safe-inline safe-screen mx-auto max-w-md text-center text-sm text-ink-soft">
         {lookupStatus === "loading" || lookupStatus === "switching" ? (
           <p role="status">Checking for your profile…</p>
         ) : (
@@ -768,16 +768,16 @@ export default function Home() {
   }
 
   return withInstallHint(
-    <main className="mx-auto min-h-dvh w-full max-w-md px-4 pb-24 pt-6">
+    <main className="safe-inline mx-auto min-h-dvh w-full max-w-md pb-[calc(6rem+var(--safe-bottom))] pt-[calc(1.5rem+var(--safe-top))]">
       {demo ? (
-        <section aria-label="Demonstration profile" className="mb-4 rounded-xl border border-line bg-lanyard-soft px-4 py-3">
+        <section aria-label="Demonstration profile" className="surface mb-4 border-l-4 border-l-lanyard px-4 py-3">
           <p className="font-display text-sm font-semibold text-ink">Demo profile</p>
           <p className="mt-1 text-xs text-ink-soft">Alex Morgan and these links are fictional examples.</p>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <button
               type="button"
               onClick={() => setCreating(true)}
-              className="rounded-lg bg-lanyard px-3 py-2 text-sm font-semibold text-white"
+              className="button button-primary"
             >
               Create My Profile
             </button>
@@ -787,36 +787,47 @@ export default function Home() {
                 closeLayers();
                 setDemo(null);
               }}
-              className="text-sm font-semibold text-lanyard underline underline-offset-2"
+              className="button text-lanyard underline underline-offset-2"
             >
               {current ? "Back to my profile" : "Back to welcome"}
             </button>
           </div>
         </section>
       ) : book && current && (
-        <div ref={menuRef} className="relative mb-4">
+        <div
+          ref={menuRef}
+          className="relative mb-4"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !menuOpen) return;
+            setMenuOpen(false);
+            setRenamingId(null);
+            menuRef.current?.querySelector("button")?.focus();
+          }}
+        >
           <button
             type="button"
-            aria-haspopup="listbox"
+            aria-controls={menuOpen ? "profile-menu" : undefined}
             aria-expanded={menuOpen}
             aria-label="Profile"
+            aria-describedby="active-profile-label"
             onClick={() => {
               setMenuOpen((open) => !open);
               setDrafting(false);
               setDraftName("");
             }}
-            className="flex w-full items-center justify-between rounded-xl border border-line bg-card px-3 py-2.5 text-left font-display text-sm font-semibold text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+            className="button button-secondary w-full justify-between text-left"
           >
-            <span className="min-w-0 truncate">{current.label}</span>
+            <span id="active-profile-label" className="min-w-0 truncate">{current.label}</span>
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-soft">
               <path d="M7 10l5 5 5-5H7z" />
             </svg>
           </button>
           {menuOpen && (
             <div
-              role="listbox"
+              id="profile-menu"
+              role="group"
               aria-label="Profiles"
-              className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-line bg-card shadow-[0_10px_30px_rgba(20,22,26,0.08)]"
+              className="surface absolute z-30 mt-1 max-h-[65dvh] w-full overflow-y-auto"
             >
               {book.profiles.map((slot) => (
                 <div key={slot.id} className="flex items-center border-b border-line last:border-b-0">
@@ -831,47 +842,59 @@ export default function Home() {
                           event.preventDefault();
                           commitRename();
                         } else if (event.key === "Escape") {
+                          event.stopPropagation();
                           setRenamingId(null);
                         }
                       }}
-                      className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-semibold text-ink outline-none"
+                      className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-base font-semibold text-ink"
                     />
                   ) : (
                   <button
                     type="button"
-                    role="option"
-                    aria-selected={slot.id === current.id}
+                    aria-current={slot.id === current.id ? "true" : undefined}
                     onClick={() => {
                       switchProfile(slot.id);
                       setMenuOpen(false);
                       setDrafting(false);
                       setRenamingId(null);
+                      menuRef.current?.querySelector("button")?.focus();
                     }}
-                    className={`min-w-0 flex-1 px-3 py-2.5 text-left text-sm font-semibold ${
+                    className={`min-h-11 min-w-0 flex-1 truncate px-3 text-left text-sm font-semibold ${
                       slot.id === current.id ? "text-lanyard" : "text-ink"
                     }`}
                   >
                     {slot.label}
                   </button>
                   )}
-                  <button
-                    type="button"
-                    aria-label={`Rename ${slot.label}`}
-                    onClick={() => {
-                      setRenamingId(slot.id);
-                      setRenameValue(slot.label);
-                      setDrafting(false);
-                    }}
-                    className="shrink-0 px-2 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
-                  >
-                    Rename
-                  </button>
+                  {renamingId === slot.id ? (
+                    <button
+                      type="button"
+                      onClick={commitRename}
+                      disabled={!renameValue.trim()}
+                      className="min-h-11 shrink-0 px-3 text-xs font-semibold text-lanyard disabled:opacity-50"
+                    >
+                      Save name
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Rename ${slot.label}`}
+                      onClick={() => {
+                        setRenamingId(slot.id);
+                        setRenameValue(slot.label);
+                        setDrafting(false);
+                      }}
+                      className="min-h-11 shrink-0 px-2 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
+                    >
+                      Rename
+                    </button>
+                  )}
                   {!slot.isDefault && (
                     <button
                       type="button"
                       aria-label={`Delete ${slot.label}`}
                       onClick={() => deleteProfile(slot.id)}
-                      className="shrink-0 px-3 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
+                      className="min-h-11 shrink-0 px-3 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
                     >
                       Delete
                     </button>
@@ -892,20 +915,20 @@ export default function Home() {
                         setDraftName("");
                       }
                     }}
-                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-soft"
+                    className="field"
                   />
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
                       onClick={() => commitDraft("empty")}
-                      className="flex-1 rounded-lg border border-line px-2 py-2 text-xs font-semibold text-ink"
+                      className="button button-secondary flex-1"
                     >
                       Empty profile
                     </button>
                     <button
                       type="button"
                       onClick={() => commitDraft("duplicate")}
-                      className="flex-1 rounded-lg bg-ink px-2 py-2 text-xs font-semibold text-white"
+                      className="button button-primary flex-1"
                     >
                       Duplicate this profile
                     </button>
@@ -918,7 +941,7 @@ export default function Home() {
                     setDrafting(true);
                     setDraftName("");
                   }}
-                  className="w-full border-t border-line px-3 py-2.5 text-left text-sm font-semibold text-lanyard"
+                  className="min-h-11 w-full border-t border-line px-3 text-left text-sm font-semibold text-lanyard"
                 >
                   Create new profile
                 </button>
@@ -928,7 +951,7 @@ export default function Home() {
         </div>
       )}
       {!demo && saveError ? (
-        <p className="mb-4 rounded-xl border border-red-500 px-3 py-2 text-center text-xs font-semibold text-red-500">
+        <p role="alert" className="surface mb-4 border-danger px-3 py-2 text-center text-sm text-danger">
           {saveError}
         </p>
       ) : null}
@@ -936,17 +959,17 @@ export default function Home() {
         <div
           className={`mb-4 rounded-xl border px-3 py-2 text-center text-xs font-semibold ${
             syncStatus === "error" || syncStatus === "conflict"
-              ? "border-red-500 text-red-500"
+              ? "border-danger text-danger"
               : "border-line text-ink-soft"
           }`}
         >
-          {syncStatus === "conflict"
+          <p role="status">{syncStatus === "conflict"
             ? "This device and the cloud both changed. Choose which copy to keep."
             : syncStatus === "error"
               ? "Not synced. Will retry when you're back online."
               : syncStatus === "syncing"
                 ? "Syncing…"
-                : "Synced"}
+                : "Synced"}</p>
           {syncStatus === "conflict" ? (
             <div className="mt-2 flex gap-2">
               <button
@@ -987,19 +1010,19 @@ export default function Home() {
       />
 
       {profile.contacts.length === 0 ? (
-        <section className="mt-4 rounded-xl border border-line bg-card px-4 py-6 text-center">
+        <section className="surface mt-4 p-5 text-center">
           <h2 className="font-display text-lg font-semibold">No links yet</h2>
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="mt-3 w-full rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+            className="button button-primary mt-3 w-full"
           >
             Add Your First Link
           </button>
         </section>
       ) : (
         <>
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 focus-within:border-lanyard">
+          <div className="mt-4 flex items-center gap-2 rounded-md border border-control-line bg-card px-3 focus-within:border-lanyard">
             <input
               ref={searchRef}
               type="search"
@@ -1014,7 +1037,7 @@ export default function Home() {
               placeholder="Find a link"
               aria-label="Find a link"
               aria-controls="profile-links"
-              className="min-w-0 flex-1 bg-transparent py-2.5 text-base text-ink outline-none placeholder:text-ink-soft sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
+              className="min-h-11 min-w-0 flex-1 bg-transparent py-2 text-base text-ink placeholder:text-ink-soft sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query && (
               <button type="button" aria-label="Clear search" onClick={clearSearch} className="min-h-11 shrink-0 px-2 text-xs font-semibold text-lanyard">
@@ -1038,7 +1061,7 @@ export default function Home() {
                         key={contact.id}
                         type="button"
                         onClick={() => showContact(contact)}
-                        className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
+                        className="min-h-11 min-w-0 max-w-full truncate rounded-full border border-line bg-card px-3 text-sm font-semibold text-ink"
                       >
                         {contact.label}
                       </button>
@@ -1060,7 +1083,12 @@ export default function Home() {
             </span>
           )}
 
-          <div id="profile-links" className="space-y-3">
+          <div
+            id="profile-links"
+            role={searching ? undefined : "tabpanel"}
+            aria-labelledby={searching ? undefined : `category-${mode}`}
+            className="space-y-3"
+          >
             {visibleContacts.map((contact) => (
               <ContactCard
                 key={contact.id}
@@ -1075,9 +1103,9 @@ export default function Home() {
                 onUsed={markUsed}
               />
             ))}
-            {searching && visibleContacts.length === 0 && (
-              <p className="rounded-xl border border-line bg-card px-4 py-6 text-center text-sm text-ink-soft">
-                No links match.
+            {visibleContacts.length === 0 && (
+              <p className="surface px-4 py-6 text-center text-sm text-ink-soft">
+                {searching ? "No links match." : mode === "all" ? "No active links." : "No links in this category."}
               </p>
             )}
           </div>
@@ -1087,7 +1115,6 @@ export default function Home() {
       )}
 
       <footer className="mt-10 text-center text-xs text-ink-soft">
-        Smart Networking — one page, all your links
         <span className="block mt-1">
           © {new Date().getFullYear()} Created by{" "}
           <a
@@ -1101,7 +1128,7 @@ export default function Home() {
         </span>
         <span className="block mt-1">
           <a
-            href="https://khomichenko.com/privacy-policy/"
+            href="/privacy"
             target="_blank"
             rel="noopener noreferrer"
             className="underline decoration-line underline-offset-2 hover:text-lanyard"
@@ -1111,19 +1138,6 @@ export default function Home() {
         </span>
         {!demo && authError && !user ? (
           <span className="block mt-1">Couldn't sign in. Open Edit and try again.</span>
-        ) : null}
-        {!demo && user ? (
-          <span className="block mt-1">
-            {syncStatus === "conflict"
-              ? "Sync needs a choice"
-              : syncStatus === "error"
-                ? "Not synced. Will retry when you're back online."
-                : syncStatus === "syncing"
-                  ? "Syncing…"
-                  : "Synced"}
-          </span>
-        ) : !demo && book ? (
-          <span className="block mt-1">Showing your local profile</span>
         ) : null}
       </footer>
 

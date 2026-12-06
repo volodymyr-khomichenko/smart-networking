@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Contact, Profile, qrValueFor, shareSelection, ShareField, ShareSelection } from "@/data/profile";
 import { shareCardValue } from "@/lib/card";
 import { copyText } from "@/lib/clipboard";
+import { useDialog } from "@/components/useDialog";
 
 interface QRModalProps {
   contact: Contact;
@@ -46,7 +47,7 @@ export default function QRModal({
   const branded = value.length <= 320;
   const switchable = queue.length > 1;
   const startX = useRef<number | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useDialog();
 
   useEffect(() => {
     if (!isCard) return;
@@ -97,19 +98,12 @@ export default function QRModal({
   };
 
   useEffect(() => {
-    const previousFocus = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     setCanShare(typeof navigator.share === "function");
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
-    };
   }, []);
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
-  }, [editingShare, full]);
+  }, [dialogRef, editingShare, full]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
@@ -196,7 +190,7 @@ export default function QRModal({
       role="dialog"
       aria-modal="true"
       aria-label={`QR code for ${contact.label}`}
-      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-card px-4 py-6 outline-none"
+      className="dialog-viewport safe-inline safe-screen z-50 flex flex-col items-center overflow-y-auto bg-card outline-none"
       onClick={onClose}
       onKeyDown={onKeyDown}
     >
@@ -204,7 +198,7 @@ export default function QRModal({
         className={`my-auto flex w-full flex-col items-center ${full ? "max-w-lg" : "max-w-sm"}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="font-display text-lg font-semibold">{contact.label}</p>
+        <p className="text-center text-xl font-bold [overflow-wrap:anywhere]">{contact.label}</p>
         <p className="mt-1 text-center text-sm text-ink-soft">
           {editingShare
             ? "Choose what this QR sends"
@@ -250,7 +244,7 @@ export default function QRModal({
             <button
               type="button"
               onClick={() => setEditingShare(false)}
-              className="mt-6 w-full rounded-xl bg-ink px-6 py-3.5 font-display text-base font-semibold text-white"
+              className="button button-primary mt-6 w-full"
             >
               Done
             </button>
@@ -299,7 +293,7 @@ export default function QRModal({
                     type="button"
                     aria-label="Previous QR code"
                     onClick={() => stepQueue(-1)}
-                    className="h-11 w-11 rounded-full border border-line text-xl text-ink hover:border-lanyard"
+                    className="button button-secondary w-11 px-0 text-xl"
                   >
                     ‹
                   </button>
@@ -308,7 +302,7 @@ export default function QRModal({
                   <button
                     type="button"
                     onClick={() => setFull(true)}
-                    className="min-h-11 rounded-lg px-3 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2"
+                    className="button text-lanyard underline decoration-line underline-offset-2"
                   >
                     Full screen
                   </button>
@@ -318,7 +312,7 @@ export default function QRModal({
                     type="button"
                     aria-label="Next QR code"
                     onClick={() => stepQueue(1)}
-                    className="h-11 w-11 rounded-full border border-line text-xl text-ink hover:border-lanyard"
+                    className="button button-secondary w-11 px-0 text-xl"
                   >
                     ›
                   </button>
@@ -343,7 +337,7 @@ export default function QRModal({
                     onClick={copyValue}
                     aria-label={`Copy ${contact.label}`}
                     title={copied ? "Copied!" : "Copy"}
-                    className={`shrink-0 rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
                       copied
                         ? "text-lanyard"
                         : "text-ink-soft hover:bg-lanyard-soft hover:text-lanyard"
@@ -365,7 +359,7 @@ export default function QRModal({
                   <button
                     type="button"
                     onClick={shareValue}
-                    className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-lanyard transition-colors hover:bg-lanyard-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+                    className="button mt-3 text-lanyard transition-colors hover:bg-lanyard-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
                   >
                     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
                       <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
@@ -393,7 +387,7 @@ export default function QRModal({
                 <button
                   type="button"
                   onClick={() => setEditingShare(true)}
-                  className="mt-3 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+                  className="button mt-1 text-lanyard underline decoration-line underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
                 >
                   Edit shared data
                 </button>
@@ -403,7 +397,7 @@ export default function QRModal({
             <button
               type="button"
               onClick={full ? () => setFull(false) : onClose}
-              className="mt-8 w-full rounded-xl bg-ink px-6 py-3.5 font-display text-base font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+              className="button button-primary mt-6 w-full"
             >
               {full ? "Back" : "Close"}
             </button>

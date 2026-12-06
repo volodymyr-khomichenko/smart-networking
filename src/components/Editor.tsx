@@ -13,6 +13,7 @@ import {
 import { BRAND_ICON_PATHS, BrandIcon } from "@/components/icons";
 import AccountBar from "@/components/AccountBar";
 import { validateContactValue } from "@/lib/validate";
+import { useDialog } from "@/components/useDialog";
 import type { User } from "@supabase/supabase-js";
 
 interface EditorProps {
@@ -42,8 +43,7 @@ const selectOnFocus = (
   e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>
 ) => e.currentTarget.select();
 
-const inputCls =
-  "w-full rounded-lg border border-line bg-card px-3 py-2.5 text-base outline-none transition-colors focus:border-lanyard placeholder:text-ink-soft/60";
+const inputCls = "field";
 const labelCls =
   "mb-1 block text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft";
 
@@ -67,6 +67,7 @@ export default function Editor({
   onSignOut,
   onDeleteCloud,
 }: EditorProps) {
+  const dialogRef = useDialog();
   const [draft, setDraft] = useState<Profile>(() => clone(initial));
 
   const favoritesCount = useMemo(
@@ -212,30 +213,22 @@ export default function Editor({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Edit profile"
-      className="fixed inset-0 z-50 overflow-y-auto bg-paper"
+      className="dialog-viewport z-50 flex flex-col bg-paper outline-none"
+      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
     >
-      <div className="mx-auto w-full max-w-md px-4 pb-32 pt-6">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-xl font-semibold">Edit profile</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-line bg-card px-3 py-2 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
-          >
-            Cancel
-          </button>
-        </div>
+      <div className="safe-inline mx-auto min-h-0 w-full max-w-md flex-1 overflow-y-auto pb-6 pt-[calc(1.5rem+var(--safe-top))]">
+        <h2 className="text-xl font-bold">Edit profile</h2>
         <p className="mt-2 text-xs leading-relaxed text-ink-soft">
-          Your changes stay on this device. Sign in with Google if you want
-          them synced across devices. Grey text is just a hint: start typing
-          your own details right over it.
+          {user ? "Changes sync to your Google account." : "Changes are saved on this device. Google sign-in is optional."}
         </p>
 
         {/* Profile fields */}
-        <section className="mt-5 rounded-2xl border border-line bg-card p-4">
+        <section className="mt-5 surface p-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="ed-first" className={labelCls}>
@@ -340,15 +333,15 @@ export default function Editor({
           </div>
         </section>
 
-        {/* Tab names */}
+        {/* Category names */}
         <h3 className="mt-6 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-          Tab names
+          Category names
         </h3>
-        <section className="mt-2 grid grid-cols-3 gap-2 rounded-2xl border border-line bg-card p-4">
+        <section className="mt-2 grid grid-cols-3 gap-2 surface p-4">
           {draft.tabs.map((t) => (
             <input
               key={t.id}
-              aria-label={`Tab name for ${t.id}`}
+              aria-label={`Category name for ${t.id}`}
               className={inputCls}
               value={t.label}
               onChange={(e) => setTabLabel(t.id, e.target.value)}
@@ -371,7 +364,7 @@ export default function Editor({
           {draft.contacts.map((c, idx) => (
             <section
               key={c.id}
-              className="rounded-2xl border border-line bg-card p-4"
+              className="surface p-4"
             >
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper text-ink">
@@ -390,7 +383,7 @@ export default function Editor({
                   onClick={() => toggleFavorite(idx)}
                   aria-pressed={c.favorite ?? false}
                   aria-label={c.favorite ? "Unpin" : "Pin to top"}
-                  className={`shrink-0 rounded-lg p-2 transition-colors ${
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-sm transition-colors ${
                     c.favorite
                       ? "text-lanyard hover:bg-lanyard-soft"
                       : "text-line hover:bg-paper hover:text-ink-soft"
@@ -404,7 +397,7 @@ export default function Editor({
                   type="button"
                   onClick={() => removeContact(idx)}
                   aria-label={`Remove ${c.label || "card"}`}
-                  className="shrink-0 rounded-lg p-2 text-ink-soft transition-colors hover:bg-paper hover:text-red-500"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-ink-soft transition-colors hover:bg-paper hover:text-danger"
                 >
                   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
                     <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
@@ -414,7 +407,7 @@ export default function Editor({
 
               {c.type !== "vcard" && (
                 <input
-                  aria-label="Link or email"
+                  aria-label="Card address"
                   className={`${inputCls} mt-2`}
                   value={c.value}
                   onChange={(e) => setContact(idx, { value: e.target.value })}
@@ -436,7 +429,7 @@ export default function Editor({
                 />
               )}
               {cardErrors[c.id] ? (
-                <p className="mt-2 text-xs text-red-500">{cardErrors[c.id]}</p>
+                <p role="alert" className="mt-2 text-sm text-danger">{cardErrors[c.id]}</p>
               ) : null}
               <input
                 aria-label="Short description"
@@ -449,7 +442,7 @@ export default function Editor({
 
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <select
-                  aria-label="Tab"
+                  aria-label="Category"
                   className={inputCls}
                   value={c.modes[0] ?? "business"}
                   onChange={(e) =>
@@ -458,7 +451,7 @@ export default function Editor({
                 >
                   {draft.tabs.map((t) => (
                     <option key={t.id} value={t.id}>
-                      Tab: {t.label}
+                      {t.label}
                     </option>
                   ))}
                 </select>
@@ -568,7 +561,7 @@ export default function Editor({
             />
           </div>
           {importError ? (
-            <p className="mt-2 text-xs text-red-500">{importError}</p>
+            <p role="alert" className="mt-2 text-sm text-danger">{importError}</p>
           ) : null}
           <AccountBar
             user={user}
@@ -579,26 +572,25 @@ export default function Editor({
         </section>
       </div>
 
-      {/* Sticky action bar */}
-      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-card">
-        <div className="mx-auto flex w-full max-w-md gap-3 px-4 py-4">
+      <div className="shrink-0 border-t border-line bg-card pb-[var(--safe-bottom)]">
+        <div className="safe-inline mx-auto flex w-full max-w-md gap-3 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-line px-4 py-3 font-display text-sm font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+            className="button button-secondary flex-1"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="flex-[2] rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white transition-opacity hover:opacity-90"
+            className="button button-primary flex-[2]"
           >
             Save
           </button>
         </div>
         {formError ? (
-          <p className="mx-auto w-full max-w-md px-4 pb-3 text-center text-xs text-red-500">{formError}</p>
+          <p role="alert" className="safe-inline mx-auto w-full max-w-md pb-3 text-center text-sm text-danger">{formError}</p>
         ) : null}
       </div>
     </div>

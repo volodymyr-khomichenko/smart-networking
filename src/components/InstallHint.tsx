@@ -90,8 +90,8 @@ export default function InstallHint({ visible }: { visible: boolean }) {
   if (!visible || dismissed || installed || (!iosHintReady && !deferred)) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4">
-      <div className="mx-auto flex w-full max-w-md items-center gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-[0_8px_24px_rgba(20,22,26,0.12)]">
+    <div className="safe-inline fixed inset-x-0 bottom-0 z-40 pb-[calc(1rem+var(--safe-bottom))]">
+      <div className="surface mx-auto flex w-full max-w-md items-center gap-2 px-3 py-2">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-lanyard text-white">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-5 w-5">
             <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" />
@@ -112,7 +112,7 @@ export default function InstallHint({ visible }: { visible: boolean }) {
             type="button"
             onClick={install}
             disabled={installing}
-            className="shrink-0 rounded-lg bg-lanyard px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            className="button button-primary shrink-0"
           >
             Install
           </button>
@@ -121,7 +121,7 @@ export default function InstallHint({ visible }: { visible: boolean }) {
           type="button"
           onClick={dismiss}
           aria-label="Dismiss installation hint"
-          className="shrink-0 rounded-lg p-2 text-ink-soft hover:bg-paper"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-ink-soft hover:bg-paper"
         >
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
             <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />

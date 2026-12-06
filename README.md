@@ -1,6 +1,8 @@
 # Smart Networking
 
-The networking app for fast offline link sharing. Online, sharing a link takes one click — offline it falls apart. Smart Networking keeps every link you own in one place, each one a QR code with one-tap copy.
+**All Your Links. Ready to Share.**
+
+Keep your social profiles, contact details and favorite links in one place. Share anything instantly with a QR code.
 
 **Live demo:** https://smart-networking.khomichenko.com
 
@@ -28,7 +30,7 @@ It's not just conferences. It's every "oh, send me that link" moment:
 - **Swipe to manage** — swipe a card right to archive it, left to edit it on the spot. Archived cards wait under a quiet strip at the bottom until you restore them; deleting is deliberately kept in the full editor only, so nothing is lost by accident.
 - **Native share** — send any link through your phone's share sheet.
 - **Pinned favorites** — up to 5 links always on top; re-pin in two taps as your context changes.
-- **Tabs** — organize links into Business / Personal / Hobby (rename them however you like).
+- **Categories** — organize links into Business, Personal, and Hobby, or rename them to fit your needs.
 - **Built-in editor** — create your profile, then use Edit to customize it or export a backup. It stays on this device. Google sign-in is optional and syncs the card across your devices.
 - **30 icons** — brands plus generic glyphs for any custom link.
 - **A real app feel, no App Store** — installs on iOS & Android straight from the browser: home screen icon, full-screen, always up to date.
@@ -57,7 +59,7 @@ To host your own instance:
 
 1. Push the repository to GitHub.
 2. Import it at [vercel.com/new](https://vercel.com/new) — Next.js is detected automatically.
-3. Every `git push` redeploys the site.
+3. Vercel deploys the configured production branch to the live site and creates previews for development branches.
 4. Optional: enable Web Analytics in your Vercel project dashboard (cookieless, free tier available).
 
 ## Tech Stack
@@ -66,9 +68,7 @@ Next.js (App Router) · React · TypeScript · Tailwind CSS v4 · qrcode.react �
 
 ## About
 
-A small AI-assisted side project built by a marketing leader to solve a real everyday problem.
-
-Created by [Volodymyr Khomichenko](https://khomichenko.com/) — Tech B2B Marketing Strategist & Author.
+Created by [Volodymyr Khomichenko](https://khomichenko.com/).
 
 ## License
 

@@ -122,7 +122,7 @@ export default function ContactCard({
 
       {/* Foreground row */}
       <div
-        className="group relative flex touch-pan-y select-none items-center rounded-xl bg-card border border-line transition-colors hover:border-lanyard focus-within:border-lanyard"
+        className="group relative flex touch-pan-y select-none items-center surface transition-colors hover:border-lanyard focus-within:border-lanyard"
         style={{
           transform: `translateX(${dx}px)`,
           transition: drag.current.active ? "none" : "transform 0.18s ease",
@@ -132,7 +132,7 @@ export default function ContactCard({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-4 pr-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 py-3 pl-3 pr-1">
           <button
             type="button"
             onClick={handleCardClick}
@@ -167,7 +167,7 @@ export default function ContactCard({
             type="button"
             onClick={handleCardClick}
             aria-label={`Show QR for ${contact.label}`}
-            className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
           >
             <img src="/icon-512.png" alt="" className="h-7 w-7 rounded-md" />
           </button>
@@ -185,13 +185,21 @@ export default function ContactCard({
           aria-pressed={pinned}
           aria-label={pinned ? `Unpin ${contact.label}` : `Pin ${contact.label}`}
           title={pinned ? "Unpin" : "Pin to top"}
-          className={`mx-1.5 shrink-0 rounded-lg p-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
             pinned
               ? "text-lanyard hover:bg-lanyard-soft"
-              : "text-line hover:bg-paper hover:text-ink-soft"
+              : "text-ink-soft hover:bg-paper hover:text-lanyard"
           }`}
         >
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-5 w-5">
+          <svg
+            viewBox="0 0 24 24"
+            fill={pinned ? "currentColor" : "none"}
+            stroke={pinned ? undefined : "currentColor"}
+            strokeWidth={1.5}
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="h-5 w-5"
+          >
             <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
           </svg>
         </button>

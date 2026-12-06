@@ -14,25 +14,43 @@ export default function ModeSwitcher({
   return (
     <div
       role="tablist"
-      aria-label="Profile mode"
-      className="mt-6 flex gap-1.5 rounded-xl border border-line bg-card p-1.5"
+      aria-label="Categories"
+      className="surface mt-5 grid grid-flow-col auto-cols-fr gap-1 p-1"
+      onKeyDown={(event) => {
+        const index = modes.findIndex((mode) => mode.id === active);
+        const last = modes.length - 1;
+        const destinations: Record<string, number | undefined> = {
+          ArrowLeft: index > 0 ? index - 1 : last,
+          ArrowRight: index < last ? index + 1 : 0,
+          Home: 0,
+          End: last,
+        };
+        const next = destinations[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        onChange(modes[next].id);
+        event.currentTarget.querySelectorAll("button")[next]?.focus();
+      }}
     >
       {modes.map((m) => {
         const isActive = m.id === active;
         return (
           <button
             key={m.id}
+            id={`category-${m.id}`}
             role="tab"
             type="button"
             aria-selected={isActive}
+            aria-controls="profile-links"
+            tabIndex={isActive ? 0 : -1}
             onClick={() => onChange(m.id)}
-            className={`flex-1 rounded-lg px-2 py-2.5 font-display text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
+            className={`min-h-11 min-w-0 rounded-sm px-1 py-2 text-sm font-semibold transition-colors [overflow-wrap:anywhere] ${
               isActive
                 ? "bg-lanyard text-white"
                 : "text-ink-soft hover:bg-lanyard-soft hover:text-ink"
             }`}
           >
-            {m.label}
+            <span className="line-clamp-2" title={m.label}>{m.label}</span>
           </button>
         );
       })}

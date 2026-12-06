@@ -66,7 +66,7 @@ export default function AccountBar({ user, authError, onSignOut, onDeleteCloud }
     (user?.user_metadata?.picture as string | undefined);
 
   return (
-    <section className="mt-4 rounded-xl border border-line bg-card px-4 py-4 text-center">
+    <section className="mt-4 surface px-4 py-4 text-center">
       {user ? (
         <div className="flex flex-col items-center gap-3">
           <div className="flex items-center gap-2">
@@ -100,7 +100,7 @@ export default function AccountBar({ user, authError, onSignOut, onDeleteCloud }
             type="button"
             onClick={signIn}
             disabled={busy}
-            className="rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-lanyard hover:text-lanyard disabled:opacity-50"
+            className="button button-secondary disabled:opacity-50"
           >
             Continue with Google
           </button>
@@ -108,7 +108,7 @@ export default function AccountBar({ user, authError, onSignOut, onDeleteCloud }
             Optional. Sign in with Google to sync your cards across devices. We
             store your Google name, email and your card data.{" "}
             <a
-              href="https://khomichenko.com/privacy-policy/"
+              href="/privacy"
               target="_blank"
               rel="noopener noreferrer"
               className="underline decoration-line underline-offset-2 hover:text-lanyard"
@@ -119,9 +119,9 @@ export default function AccountBar({ user, authError, onSignOut, onDeleteCloud }
         </>
       )}
       {authError ? (
-        <p className="mt-3 text-xs text-red-500">Couldn't sign in. Please try again.</p>
+        <p className="mt-3 text-xs text-danger">Couldn't sign in. Please try again.</p>
       ) : null}
-      {notice ? <p className="mt-3 text-xs text-ink-soft">{notice}</p> : null}
+      {notice ? <p role="status" className="mt-3 text-xs text-ink-soft">{notice}</p> : null}
     </section>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Contact, Tab } from "@/data/profile";
 import { BRAND_ICON_PATHS, BrandIcon } from "@/components/icons";
 import { validateContactValue } from "@/lib/validate";
 import { suggestCard, type CardSuggestion } from "@/lib/suggest";
+import { useDialog } from "@/components/useDialog";
 
 interface QuickAddProps {
   editContact: Contact | null;
@@ -16,8 +17,6 @@ interface QuickAddProps {
 type QuickType = CardSuggestion["type"];
 type CardDetails = Partial<Omit<CardSuggestion, "value">>;
 
-const inputCls =
-  "w-full rounded-lg border border-line bg-card px-3 py-2.5 text-base outline-none transition-colors focus:border-lanyard";
 const labelCls = "mb-1 block text-xs font-semibold text-ink-soft";
 const ICON_OPTIONS = Object.keys(BRAND_ICON_PATHS);
 
@@ -42,18 +41,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
   const [error, setError] = useState("");
   const isEdit = editContact !== null;
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    const previousOverflow = document.body.style.overflow;
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [onClose]);
+  const dialogRef = useDialog();
 
   const suggestion = suggestCard(value, tabs, details.type);
   const type = details.type ?? suggestion?.type ?? "url";
@@ -94,14 +82,17 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={isEdit ? "Edit card" : "Add a card"}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center"
+      className="dialog-viewport z-50 flex items-end justify-center bg-ink/40 outline-none sm:items-center"
       onClick={onClose}
+      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
     >
       <form
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-card p-5 sm:rounded-2xl sm:border sm:border-line"
+        className="surface safe-inline max-h-[calc(100%-var(--safe-top))] w-full max-w-md overflow-y-auto rounded-b-none pt-5 pb-[calc(1.25rem+var(--safe-bottom))] sm:rounded-b-xl"
         onClick={(event) => event.stopPropagation()}
         onSubmit={save}
       >
@@ -112,7 +103,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
           </label>
           <input
             id="qa-value"
-            className={inputCls}
+            className="field"
             value={value}
             onChange={(event) => {
               setValue(event.target.value);
@@ -120,11 +111,11 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             }}
             placeholder={meta.placeholder}
             inputMode={meta.inputMode}
-            autoFocus={!isEdit}
+            data-initial-focus={!isEdit ? "" : undefined} enterKeyHint="go"
             aria-invalid={!!error}
             aria-describedby={error ? "qa-error" : undefined}
           />
-          {error && <p id="qa-error" role="alert" className="mt-2 text-xs text-red-600">{error}</p>}
+          {error && <p id="qa-error" role="alert" className="mt-2 text-xs text-danger">{error}</p>}
         </div>
 
         {!isEdit && suggestion && (
@@ -147,7 +138,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             <label className="col-span-2 min-w-0">
               <span className={labelCls}>Name</span>
               <input
-                className={inputCls}
+                className="field"
                 value={label}
                 onChange={(event) => setDetails({ ...details, label: event.target.value })}
               />
@@ -155,7 +146,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             <label className="min-w-0">
               <span className={labelCls}>Type</span>
               <select
-                className={inputCls}
+                className="field"
                 value={type}
                 onChange={(event) => {
                   setDetails({ ...details, type: event.target.value as QuickType });
@@ -170,7 +161,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             <label className="min-w-0">
               <span className={labelCls}>Category</span>
               <select
-                className={inputCls}
+                className="field"
                 value={tabId}
                 onChange={(event) => setDetails({ ...details, tabId: event.target.value as Tab["id"] })}
               >
@@ -180,7 +171,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             <label className="min-w-0">
               <span className={labelCls}>Icon</span>
               <select
-                className={inputCls}
+                className="field"
                 value={icon}
                 onChange={(event) => setDetails({ ...details, icon: event.target.value })}
               >
@@ -191,7 +182,7 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
             <label className="col-span-2 min-w-0">
               <span className={labelCls}>Description (optional)</span>
               <input
-                className={inputCls}
+                className="field"
                 value={hint}
                 onChange={(event) => setDetails({ ...details, hint: event.target.value })}
               />
@@ -203,14 +194,14 @@ export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: Quick
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-line px-4 py-3 font-display text-sm font-semibold text-ink-soft hover:border-ink hover:text-ink"
+            className="button button-secondary flex-1"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={!canSave}
-            className="flex-[2] rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40"
+            className="button button-primary flex-[2]"
           >
             {isEdit ? "Save" : "Add card"}
           </button>
