@@ -106,7 +106,7 @@ describe("qr and vcard", () => {
       withEmail
     );
     expect(card.startsWith("BEGIN:VCARD")).toBe(true);
-    expect(card).toContain("FN:Volodymyr Khomichenko");
+    expect(card).toContain("FN:Alex Morgan");
     expect(card).toContain("EMAIL;TYPE=INTERNET:ada@example.com");
   });
 

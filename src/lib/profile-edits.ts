@@ -1,4 +1,4 @@
-import { Contact, ModeId, Profile, Tab } from "@/data/profile";
+import { Contact, DEFAULT_TABS, ModeId, Profile, Tab } from "@/data/profile";
 import { ProfileBook } from "@/lib/storage";
 
 export function saveContact(profile: Profile, contact: Contact, editing: boolean): Profile {
@@ -29,6 +29,34 @@ export function blankProfile(tabs: Tab[]): Profile {
     initials: "",
     tabs: JSON.parse(JSON.stringify(tabs)) as Tab[],
     contacts: [],
+  };
+}
+
+export type ProfileDetails = Pick<Profile, "firstName" | "lastName" | "title" | "company" | "photo">;
+
+export function createPersonalProfile(
+  details: ProfileDetails,
+  book: ProfileBook | null
+): ProfileBook | null {
+  const firstName = details.firstName.trim();
+  const lastName = details.lastName.trim();
+  const name = [firstName, lastName].filter(Boolean).join(" ");
+  if (!name) return null;
+
+  const profile: Profile = {
+    ...blankProfile(DEFAULT_TABS),
+    firstName,
+    lastName,
+    name,
+    initials: [firstName, lastName].map((part) => Array.from(part)[0] ?? "").join("").toUpperCase(),
+    title: details.title.trim(),
+    company: details.company.trim(),
+    ...(details.photo ? { photo: details.photo } : {}),
+  };
+  const id = book ? `p-${crypto.randomUUID?.() ?? Date.now()}` : "default";
+  return {
+    activeId: id,
+    profiles: [...(book?.profiles ?? []), { id, label: name, isDefault: !book, profile }],
   };
 }
 

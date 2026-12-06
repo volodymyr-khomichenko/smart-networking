@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   Contact,
+  DEFAULT_TABS,
   Mode,
   Profile,
   profile as demoProfile,
@@ -12,7 +13,6 @@ import {
   bookToFile,
   clearBackupBook,
   clearDirty,
-  clearStoredProfile,
   hasBackupBook,
   isDirty,
   loadBackupBook,
@@ -23,8 +23,20 @@ import {
   profileToFile,
   saveBackupBook,
   storeProfileBook,
+  syncUserId,
 } from "@/lib/storage";
-import { createProfile, matchingContacts, qrQueue, rememberRecent, renameProfile, saveContact, setArchived } from "@/lib/profile-edits";
+import {
+  blankProfile,
+  createPersonalProfile,
+  createProfile,
+  matchingContacts,
+  type ProfileDetails,
+  qrQueue,
+  rememberRecent,
+  renameProfile,
+  saveContact,
+  setArchived,
+} from "@/lib/profile-edits";
 import {
   deleteCloudBook,
   pullNewerCloud,
@@ -44,50 +56,18 @@ import Editor from "@/components/Editor";
 import InstallHint from "@/components/InstallHint";
 import QuickAdd from "@/components/QuickAdd";
 import CopySheet from "@/components/CopySheet";
+import AccountBar from "@/components/AccountBar";
+import { CreateProfileForm, Welcome } from "@/components/Onboarding";
 
 const MAX_FAVORITES = 5;
-const PHOTO_SHARE_READY = "smart-networking-photo-share-ready";
-
-function includePhotoInSavedShare(book: ProfileBook): ProfileBook {
-  try {
-    if (localStorage.getItem(PHOTO_SHARE_READY) === "1") return book;
-    localStorage.setItem(PHOTO_SHARE_READY, "1");
-  } catch {
-    return book;
-  }
-  let changed = false;
-  const profiles = book.profiles.map((slot) => {
-    const share = slot.profile.share;
-    if (!slot.profile.photo || !share || share.fields.includes("photo")) return slot;
-    changed = true;
-    return {
-      ...slot,
-      profile: {
-        ...slot.profile,
-        share: { ...share, fields: [...share.fields, "photo" as const] },
-      },
-    };
-  });
-  return changed ? { ...book, profiles } : book;
-}
-
-function demoBook(): ProfileBook {
-  return {
-    activeId: "default",
-    profiles: [
-      {
-        id: "default",
-        label: "Default",
-        isDefault: true,
-        profile: demoProfile,
-      },
-    ],
-  };
-}
+const EMPTY_PROFILE = blankProfile(DEFAULT_TABS);
+const CLOUD_ENABLED = !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 export default function Home() {
-  const [book, setBook] = useState<ProfileBook>(demoBook);
-  const [isCustom, setIsCustom] = useState(false);
+  const [book, setBook] = useState<ProfileBook | null>(null);
+  const [demo, setDemo] = useState<Profile | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState<"loading" | "switching" | "ready" | "unavailable">("loading");
   const [mode, setMode] = useState<Mode["id"]>("all");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState<Contact | null>(null);
@@ -108,7 +88,6 @@ export default function Home() {
   const [canRestoreBackup, setCanRestoreBackup] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef(book);
-  bookRef.current = book;
   const userIdRef = useRef<string | null>(null);
   const cloudReady = useRef(false);
   const syncTimer = useRef<number | null>(null);
@@ -120,8 +99,14 @@ export default function Home() {
   const flushRef = useRef<() => Promise<void>>(async () => {});
   const retryRef = useRef<() => void>(() => {});
   const pullRef = useRef<() => Promise<void>>(async () => {});
+  const checkSessionRef = useRef<() => void>(() => {});
   const pulling = useRef(false);
   const conflictRef = useRef(false);
+
+  const applyBook = (next: ProfileBook | null) => {
+    bookRef.current = next;
+    setBook(next);
+  };
 
   const cancelSyncTimer = () => {
     if (syncTimer.current) window.clearTimeout(syncTimer.current);
@@ -182,6 +167,9 @@ export default function Home() {
     cloudReady.current = false;
     cancelSyncTimer();
     const started = bookRef.current;
+    const previousUserId = syncUserId();
+    const switching = !!previousUserId && previousUserId !== userId;
+    setLookupStatus(switching ? "switching" : "loading");
     setSyncStatus("syncing");
     reconcileCloud(userId)
       .then((result) => {
@@ -192,37 +180,31 @@ export default function Home() {
           syncedFor.current = null;
           setSyncStatus("error");
           setSaveError("Couldn't save a backup, so nothing was replaced.");
+          setLookupStatus("unavailable");
           return;
         }
         cloudReady.current = true;
         syncedFor.current = userId;
+        setLookupStatus("ready");
         if (result.status === "conflict") {
           conflictRef.current = true;
-          if (result.book && bookRef.current === started) setBook(result.book);
+          if (result.book && bookRef.current === started) applyBook(result.book);
           setSyncStatus("conflict");
           return;
         }
         conflictRef.current = false;
-        if (result.status === "empty-account") {
-          const fresh = demoBook();
-          setBook(fresh);
-          storeProfileBook(fresh);
-          clearDirty();
+        if (switching) {
+          applyBook(result.book);
           pendingBook.current = null;
-          setIsCustom(false);
-          setSyncStatus("synced");
-          return;
-        }
-        if (bookRef.current !== started) {
+          closeLayers();
+        } else if (bookRef.current && bookRef.current !== started) {
           storeProfileBook(bookRef.current);
           markDirty();
           pendingBook.current = bookRef.current;
           void pushCloud(bookRef.current);
           return;
-        }
-        if (result.book) {
-          setBook(result.book);
-          setIsCustom(true);
+        } else {
+          applyBook(result.book);
         }
         setSyncStatus("synced");
       })
@@ -231,20 +213,27 @@ export default function Home() {
         cloudReady.current = false;
         syncedFor.current = null;
         setSyncStatus("error");
+        setLookupStatus("unavailable");
       })
       .finally(() => {
         reconcileInFlight.current = false;
+        const nextUserId = userIdRef.current;
+        if (nextUserId && nextUserId !== userId) runReconcileRef.current(nextUserId);
       });
   };
   runReconcileRef.current = runReconcile;
 
   const retrySync = () => {
     const userId = userIdRef.current;
-    if (!userId || conflictRef.current) return;
+    if (!userId) {
+      if (lookupStatus === "unavailable") checkSessionRef.current();
+      return;
+    }
     if (!cloudReady.current) {
       runReconcileRef.current(userId);
       return;
     }
+    if (conflictRef.current) return;
     const next = pendingBook.current ?? (isDirty() ? loadProfileBook() : null);
     if (next) {
       pendingBook.current = next;
@@ -263,8 +252,7 @@ export default function Home() {
       const next = await pullNewerCloud(userId);
       if (!next || userIdRef.current !== userId) return;
       if (bookRef.current !== started || isDirty() || pendingBook.current) return;
-      setBook(next);
-      setIsCustom(true);
+      applyBook(next);
       setCanRestoreBackup(hasBackupBook());
       setSyncStatus("synced");
     } catch (error) {
@@ -289,43 +277,64 @@ export default function Home() {
       window.history.replaceState({}, "", rest ? `/?${rest}` : "/");
     }
 
-    const stored = loadProfileBook();
-    if (stored) {
-      const ready = includePhotoInSavedShare(stored);
-      if (ready !== stored) {
-        storeProfileBook(ready);
-        markDirty();
-      }
-      setBook(ready);
-      setIsCustom(true);
-    }
+    applyBook(loadProfileBook());
     setCanRestoreBackup(hasBackupBook());
 
-    let supabase: ReturnType<typeof createClient> | null = null;
+    let supabase: ReturnType<typeof createClient>;
     try {
       supabase = createClient();
     } catch {
+      setLookupStatus("ready");
       return;
     }
 
+    let disposed = false;
+    let checkingSession = false;
+    let authVersion = 0;
     const applyUser = (next: User | null) => {
       setUser(next);
-      userIdRef.current = next?.id ?? null;
-      if (!next) {
+      if (userIdRef.current !== (next?.id ?? null)) {
+        syncEpoch.current += 1;
         cloudReady.current = false;
         syncedFor.current = null;
+        conflictRef.current = false;
+        pendingBook.current = null;
         cancelSyncTimer();
+      }
+      userIdRef.current = next?.id ?? null;
+      if (next) runReconcileRef.current(next.id);
+      else {
+        setLookupStatus("ready");
         setSyncStatus("idle");
       }
     };
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      const next = session?.user ?? null;
-      applyUser(next);
-      if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && next) {
-        runReconcileRef.current(next.id);
+    const checkSession = async () => {
+      if (disposed || checkingSession) return;
+      checkingSession = true;
+      const version = authVersion;
+      setLookupStatus("loading");
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!disposed && version === authVersion) applyUser(data.session?.user ?? null);
+      } catch {
+        if (!disposed && version === authVersion) setLookupStatus("unavailable");
+      } finally {
+        checkingSession = false;
       }
+    };
+    checkSessionRef.current = checkSession;
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "TOKEN_REFRESHED") return;
+      const version = ++authVersion;
+      // Start reconciliation after Supabase's auth callback has returned.
+      window.setTimeout(() => {
+        if (!disposed && version === authVersion) applyUser(session?.user ?? null);
+      }, 0);
     });
+    void checkSession();
 
     const onPageHide = () => {
       void flushRef.current();
@@ -348,6 +357,7 @@ export default function Home() {
     window.addEventListener("focus", onFocus);
 
     return () => {
+      disposed = true;
       sub.subscription.unsubscribe();
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -356,17 +366,15 @@ export default function Home() {
     };
   }, []);
 
-  const current =
-    book.profiles.find((slot) => slot.id === book.activeId) ?? book.profiles[0];
-  const profile = current.profile;
+  const current = book?.profiles.find((slot) => slot.id === book.activeId) ?? book?.profiles[0];
+  const profile = demo ?? current?.profile ?? EMPTY_PROFILE;
 
   const write = (next: ProfileBook): boolean => {
-    setBook(next);
+    applyBook(next);
     const saved = storeProfileBook(next);
     setSaveError(
       saved ? "" : "Couldn't save on this device. Changes may disappear if you reload."
     );
-    setIsCustom(true);
     if (saved) scheduleCloudSave(next);
     return saved;
   };
@@ -415,23 +423,29 @@ export default function Home() {
     [profile.contacts]
   );
 
-  const persist = (next: Profile) =>
-    write({
+  const persist = (next: Profile): boolean => {
+    if (demo) {
+      setDemo((shown) => shown ? next : shown);
+      return true;
+    }
+    if (!book || !current) return false;
+    return write({
       ...book,
       profiles: book.profiles.map((slot) =>
         slot.id === current.id ? { ...slot, profile: next } : slot
       ),
     });
+  };
 
   const switchProfile = (id: string) => {
-    if (id === current.id) return;
+    if (!book || id === current?.id) return;
     write({ ...book, activeId: id });
     closeLayers();
   };
 
   const commitDraft = (mode: "duplicate" | "empty") => {
-    const source = profile;
-    const next = createProfile(book, draftName, source, `p-${Date.now()}`, mode);
+    if (!book) return;
+    const next = createProfile(book, draftName, profile, `p-${Date.now()}`, mode);
     if (!next) return;
     write(next);
     setDraftName("");
@@ -441,7 +455,7 @@ export default function Home() {
   };
 
   const commitRename = () => {
-    if (!renamingId) return;
+    if (!book || !renamingId) return;
     const next = renameProfile(book, renamingId, renameValue);
     if (!next) return;
     write(next);
@@ -461,6 +475,7 @@ export default function Home() {
   };
 
   const deleteProfile = (id: string) => {
+    if (!book || !current) return;
     const slot = book.profiles.find((item) => item.id === id);
     if (!slot || slot.isDefault) return;
     if (!window.confirm("Delete this profile? The default profile stays.")) return;
@@ -521,41 +536,24 @@ export default function Home() {
     return saved;
   };
 
-  const handleReset = () => {
-    const demo = JSON.parse(JSON.stringify(demoProfile)) as Profile;
-    const onlyDefault = book.profiles.length === 1 && current.isDefault;
-    if (onlyDefault) {
-      if (userIdRef.current) {
-        const ok = window.confirm(
-          "Reset to the demo profile? This also resets the synced copy on all your devices."
-        );
-        if (!ok) return;
-        const resetBook = demoBook();
-        setBook(resetBook);
-        const saved = storeProfileBook(resetBook);
-        setSaveError(
-          saved ? "" : "Couldn't save on this device. Changes may disappear if you reload."
-        );
-        setIsCustom(false);
-        if (saved) scheduleCloudSave(resetBook);
-        void flushRef.current();
-      } else {
-        clearStoredProfile();
-        clearDirty();
-        setBook(demoBook());
-        setIsCustom(false);
-      }
-    } else {
-      write({
-        ...book,
-        profiles: book.profiles.map((slot) =>
-          slot.id === current.id ? { ...slot, profile: demo } : slot
-        ),
-      });
+  const exploreDemo = () => {
+    closeLayers();
+    setDemo(demoProfile);
+  };
+
+  const finishCreation = (details: ProfileDetails) => {
+    if (lookupStatus !== "ready" || (userIdRef.current && !cloudReady.current)) {
+      return "Wait for your profile check to finish, then try again.";
     }
-    setEditing(false);
-    setMode("all");
-    setQuery("");
+    const next = createPersonalProfile(details, bookRef.current ?? loadProfileBook());
+    if (!next) return "Enter your name.";
+    if (!storeProfileBook(next)) return "Couldn't save your profile on this device. Try again.";
+    setSaveError("");
+    applyBook(next);
+    scheduleCloudSave(next);
+    setCreating(false);
+    setDemo(null);
+    closeLayers();
   };
 
   const handleSignOut = async () => {
@@ -605,7 +603,7 @@ export default function Home() {
   };
 
   const handleExportAll = () => {
-    downloadJson("smart-networking-profiles.json", bookToFile(book));
+    if (book) downloadJson("smart-networking-profiles.json", bookToFile(book));
   };
 
   const importParsed = async (file: File, expected: "profile" | "book") => {
@@ -622,7 +620,7 @@ export default function Home() {
       );
       return;
     }
-    if (!saveBackupBook(book)) {
+    if (!book || !saveBackupBook(book)) {
       setImportError("Couldn't save a backup, so nothing was imported.");
       return;
     }
@@ -642,10 +640,11 @@ export default function Home() {
 
   const keepThisDevice = async () => {
     const userId = userIdRef.current;
-    if (!userId) return;
+    const currentBook = bookRef.current;
+    if (!userId || !currentBook) return;
     setSyncStatus("syncing");
     try {
-      const result = await upsertCloudBook(userId, bookRef.current, true);
+      const result = await upsertCloudBook(userId, currentBook, true);
       if (result === "backup-failed") {
         conflictRef.current = true;
         setSaveError("Couldn't save a backup, so the cloud copy was not replaced.");
@@ -675,10 +674,7 @@ export default function Home() {
       const next = await replaceWithCloud(userId);
       conflictRef.current = false;
       pendingBook.current = null;
-      if (next) {
-        setBook(next);
-        setIsCustom(true);
-      }
+      if (next) applyBook(next);
       setCanRestoreBackup(hasBackupBook());
       setSyncStatus("synced");
     } catch (error) {
@@ -691,146 +687,207 @@ export default function Home() {
     }
   };
 
+  if (creating) {
+    return <CreateProfileForm onCreate={finishCreation} onBack={() => setCreating(false)} />;
+  }
+
+  if (lookupStatus === "switching" || (!demo && !current)) {
+    if (lookupStatus === "ready") {
+      return (
+        <Welcome onCreate={() => setCreating(true)} onExplore={exploreDemo}>
+          {CLOUD_ENABLED && (
+            <details className="mt-5 text-center" open={authError || undefined}>
+              <summary className="cursor-pointer text-xs font-semibold text-ink-soft">
+                {user ? "Cloud account" : "Already have a synced profile?"}
+              </summary>
+              <AccountBar user={user} authError={authError} onSignOut={handleSignOut} onDeleteCloud={handleDeleteCloud} />
+            </details>
+          )}
+        </Welcome>
+      );
+    }
+    return (
+      <main className="mx-auto max-w-md px-4 py-12 text-center text-sm text-ink-soft">
+        {lookupStatus === "loading" || lookupStatus === "switching" ? (
+          <p role="status">Checking for your profile…</p>
+        ) : (
+          <>
+            <p role="alert">Couldn't check for your saved profile. Check your connection and try again.</p>
+            <button type="button" onClick={retrySync} className="mt-4 font-semibold text-lanyard underline">
+              Try again
+            </button>
+          </>
+        )}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto min-h-dvh w-full max-w-md px-4 pb-24 pt-6">
-      <div ref={menuRef} className="relative mb-4">
-        <button
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={menuOpen}
-          aria-label="Profile"
-          onClick={() => {
-            setMenuOpen((open) => !open);
-            setDrafting(false);
-            setDraftName("");
-          }}
-          className="flex w-full items-center justify-between rounded-xl border border-line bg-card px-3 py-2.5 text-left font-display text-sm font-semibold text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
-        >
-          <span className="min-w-0 truncate">{current.label}</span>
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-soft">
-            <path d="M7 10l5 5 5-5H7z" />
-          </svg>
-        </button>
-        {menuOpen && (
-          <div
-            role="listbox"
-            aria-label="Profiles"
-            className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-line bg-card shadow-[0_10px_30px_rgba(20,22,26,0.08)]"
+      {demo ? (
+        <section aria-label="Demonstration profile" className="mb-4 rounded-xl border border-line bg-lanyard-soft px-4 py-3">
+          <p className="font-display text-sm font-semibold text-ink">Demo profile</p>
+          <p className="mt-1 text-xs text-ink-soft">Alex Morgan and these links are fictional examples.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="rounded-lg bg-lanyard px-3 py-2 text-sm font-semibold text-white"
+            >
+              Create My Profile
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                closeLayers();
+                setDemo(null);
+              }}
+              className="text-sm font-semibold text-lanyard underline underline-offset-2"
+            >
+              {current ? "Back to my profile" : "Back to welcome"}
+            </button>
+          </div>
+        </section>
+      ) : book && current && (
+        <div ref={menuRef} className="relative mb-4">
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            aria-label="Profile"
+            onClick={() => {
+              setMenuOpen((open) => !open);
+              setDrafting(false);
+              setDraftName("");
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-line bg-card px-3 py-2.5 text-left font-display text-sm font-semibold text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
           >
-            {book.profiles.map((slot) => (
-              <div key={slot.id} className="flex items-center border-b border-line last:border-b-0">
-                {renamingId === slot.id ? (
+            <span className="min-w-0 truncate">{current.label}</span>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-soft">
+              <path d="M7 10l5 5 5-5H7z" />
+            </svg>
+          </button>
+          {menuOpen && (
+            <div
+              role="listbox"
+              aria-label="Profiles"
+              className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-line bg-card shadow-[0_10px_30px_rgba(20,22,26,0.08)]"
+            >
+              {book.profiles.map((slot) => (
+                <div key={slot.id} className="flex items-center border-b border-line last:border-b-0">
+                  {renamingId === slot.id ? (
+                    <input
+                      autoFocus
+                      aria-label={`Rename ${slot.label}`}
+                      value={renameValue}
+                      onChange={(event) => setRenameValue(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          commitRename();
+                        } else if (event.key === "Escape") {
+                          setRenamingId(null);
+                        }
+                      }}
+                      className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-semibold text-ink outline-none"
+                    />
+                  ) : (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={slot.id === current.id}
+                    onClick={() => {
+                      switchProfile(slot.id);
+                      setMenuOpen(false);
+                      setDrafting(false);
+                      setRenamingId(null);
+                    }}
+                    className={`min-w-0 flex-1 px-3 py-2.5 text-left text-sm font-semibold ${
+                      slot.id === current.id ? "text-lanyard" : "text-ink"
+                    }`}
+                  >
+                    {slot.label}
+                  </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Rename ${slot.label}`}
+                    onClick={() => {
+                      setRenamingId(slot.id);
+                      setRenameValue(slot.label);
+                      setDrafting(false);
+                    }}
+                    className="shrink-0 px-2 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
+                  >
+                    Rename
+                  </button>
+                  {!slot.isDefault && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${slot.label}`}
+                      onClick={() => deleteProfile(slot.id)}
+                      className="shrink-0 px-3 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              ))}
+              {drafting ? (
+                <div className="border-t border-line p-3">
                   <input
                     autoFocus
-                    aria-label={`Rename ${slot.label}`}
-                    value={renameValue}
-                    onChange={(event) => setRenameValue(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        commitRename();
-                      } else if (event.key === "Escape") {
-                        setRenamingId(null);
+                    aria-label="New profile name"
+                    value={draftName}
+                    placeholder="Profile name"
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setDrafting(false);
+                        setDraftName("");
                       }
                     }}
-                    className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm font-semibold text-ink outline-none"
+                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-soft"
                   />
-                ) : (
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={slot.id === current.id}
-                  onClick={() => {
-                    switchProfile(slot.id);
-                    setMenuOpen(false);
-                    setDrafting(false);
-                    setRenamingId(null);
-                  }}
-                  className={`min-w-0 flex-1 px-3 py-2.5 text-left text-sm font-semibold ${
-                    slot.id === current.id ? "text-lanyard" : "text-ink"
-                  }`}
-                >
-                  {slot.label}
-                </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Rename ${slot.label}`}
-                  onClick={() => {
-                    setRenamingId(slot.id);
-                    setRenameValue(slot.label);
-                    setDrafting(false);
-                  }}
-                  className="shrink-0 px-2 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
-                >
-                  Rename
-                </button>
-                {!slot.isDefault && (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${slot.label}`}
-                    onClick={() => deleteProfile(slot.id)}
-                    className="shrink-0 px-3 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-2 hover:text-lanyard"
-                  >
-                    Delete
-                  </button>
-                )}
-              </div>
-            ))}
-            {drafting ? (
-              <div className="border-t border-line p-3">
-                <input
-                  autoFocus
-                  aria-label="New profile name"
-                  value={draftName}
-                  placeholder="Profile name"
-                  onChange={(e) => setDraftName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      setDrafting(false);
-                      setDraftName("");
-                    }
-                  }}
-                  className="w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-soft"
-                />
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => commitDraft("empty")}
-                    className="flex-1 rounded-lg border border-line px-2 py-2 text-xs font-semibold text-ink"
-                  >
-                    Empty profile
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => commitDraft("duplicate")}
-                    className="flex-1 rounded-lg bg-ink px-2 py-2 text-xs font-semibold text-white"
-                  >
-                    Duplicate this profile
-                  </button>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => commitDraft("empty")}
+                      className="flex-1 rounded-lg border border-line px-2 py-2 text-xs font-semibold text-ink"
+                    >
+                      Empty profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => commitDraft("duplicate")}
+                      className="flex-1 rounded-lg bg-ink px-2 py-2 text-xs font-semibold text-white"
+                    >
+                      Duplicate this profile
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setDrafting(true);
-                  setDraftName("");
-                }}
-                className="w-full border-t border-line px-3 py-2.5 text-left text-sm font-semibold text-lanyard"
-              >
-                Create new profile
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      {saveError ? (
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrafting(true);
+                    setDraftName("");
+                  }}
+                  className="w-full border-t border-line px-3 py-2.5 text-left text-sm font-semibold text-lanyard"
+                >
+                  Create new profile
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {!demo && saveError ? (
         <p className="mb-4 rounded-xl border border-red-500 px-3 py-2 text-center text-xs font-semibold text-red-500">
           {saveError}
         </p>
       ) : null}
-      {user ? (
+      {!demo && user ? (
         <div
           className={`mb-4 rounded-xl border px-3 py-2 text-center text-xs font-semibold ${
             syncStatus === "error" || syncStatus === "conflict"
@@ -867,11 +924,11 @@ export default function Home() {
       ) : null}
       <ProfileCard
         profile={profile}
-        onEdit={() => setEditing(true)}
-        onAdd={() => setAdding(true)}
+        onEdit={demo ? undefined : () => setEditing(true)}
+        onAdd={!demo && profile.contacts.length > 0 ? () => setAdding(true) : undefined}
         onCopy={() => setCopying(true)}
         onSaveContact={() => setActive(saveContactCard())}
-        onPhoto={(photo) => {
+        onPhoto={demo ? undefined : (photo) => {
           const share = profile.share;
           persist({
             ...profile,
@@ -884,78 +941,93 @@ export default function Home() {
         }}
       />
 
-      <PinnedBar contacts={pinned} onSelect={showContact} />
-
-      {recent.length > 0 ? (
-        <div className="mt-4">
-          <p className="text-center text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-            Recent
-          </p>
-          <div className="mt-2 flex flex-wrap justify-center gap-2">
-            {recent.map((contact) => (
-              <button
-                key={contact.id}
-                type="button"
-                onClick={() => showContact(contact)}
-                className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
-              >
-                {contact.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <ModeSwitcher modes={tabList} active={mode} onChange={setMode} />
-
-      <label className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Find a link"
-          aria-label="Find a link"
-          className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft"
-        />
-        {query ? (
+      {profile.contacts.length === 0 ? (
+        <section className="mt-4 rounded-xl border border-line bg-card px-4 py-6 text-center">
+          <h2 className="font-display text-lg font-semibold">No links yet</h2>
           <button
             type="button"
-            aria-label="Clear search"
-            onClick={() => setQuery("")}
-            className="shrink-0 text-xs font-semibold text-ink-soft"
+            onClick={() => setAdding(true)}
+            className="mt-3 w-full rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
           >
-            Clear
+            Add Your First Link
           </button>
-        ) : null}
-      </label>
+        </section>
+      ) : (
+        <>
+          <PinnedBar contacts={pinned} onSelect={showContact} />
 
-      <h2 className="mt-6 mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-        Tap a card to show its QR code
-      </h2>
+          {recent.length > 0 ? (
+            <div className="mt-4">
+              <p className="text-center text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+                Recent
+              </p>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">
+                {recent.map((contact) => (
+                  <button
+                    key={contact.id}
+                    type="button"
+                    onClick={() => showContact(contact)}
+                    className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
+                  >
+                    {contact.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
-      <div className="space-y-3">
-        {visibleContacts.map((contact) => (
-          <ContactCard
-            key={contact.id}
-            contact={contact}
-            onSelect={showContact}
-            onToggleFavorite={handleToggleFavorite}
-            onArchive={handleArchive}
-            onEdit={setEditingCard}
-            onUsed={markUsed}
+          <ModeSwitcher modes={tabList} active={mode} onChange={setMode} />
+
+          <label className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find a link"
+              aria-label="Find a link"
+              className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery("")}
+                className="shrink-0 text-xs font-semibold text-ink-soft"
+              >
+                Clear
+              </button>
+            ) : null}
+          </label>
+
+          <h2 className="mt-6 mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+            Tap a card to show its QR code
+          </h2>
+
+          <div className="space-y-3">
+            {visibleContacts.map((contact) => (
+              <ContactCard
+                key={contact.id}
+                contact={contact}
+                onSelect={showContact}
+                onToggleFavorite={handleToggleFavorite}
+                onArchive={handleArchive}
+                onEdit={setEditingCard}
+                onUsed={markUsed}
+              />
+            ))}
+            {query.trim() && visibleContacts.length === 0 && (
+              <p className="rounded-xl border border-line bg-card px-4 py-6 text-center text-sm text-ink-soft">
+                No links match.
+              </p>
+            )}
+          </div>
+
+          <ArchivedSection
+            contacts={archivedContacts}
+            onRestore={handleRestore}
           />
-        ))}
-        {query.trim() && visibleContacts.length === 0 && (
-          <p className="rounded-xl border border-line bg-card px-4 py-6 text-center text-sm text-ink-soft">
-            No links match.
-          </p>
-        )}
-      </div>
-
-      <ArchivedSection
-        contacts={archivedContacts}
-        onRestore={handleRestore}
-      />
+        </>
+      )}
 
       <footer className="mt-10 text-center text-xs text-ink-soft">
         Smart Networking — one page, all your links
@@ -980,10 +1052,10 @@ export default function Home() {
             Privacy
           </a>
         </span>
-        {authError && !user ? (
+        {!demo && authError && !user ? (
           <span className="block mt-1">Couldn't sign in. Open Edit and try again.</span>
         ) : null}
-        {user ? (
+        {!demo && user ? (
           <span className="block mt-1">
             {syncStatus === "conflict"
               ? "Sync needs a choice"
@@ -993,12 +1065,12 @@ export default function Home() {
                   ? "Syncing…"
                   : "Synced"}
           </span>
-        ) : isCustom ? (
+        ) : !demo && book ? (
           <span className="block mt-1">Showing your local profile</span>
         ) : null}
       </footer>
 
-      {!editing && !active && !adding && !editingCard && !copying && <InstallHint />}
+      {!demo && !editing && !active && !adding && !editingCard && !copying && <InstallHint />}
 
       <QuickAdd
         open={adding || editingCard !== null}
@@ -1015,19 +1087,18 @@ export default function Home() {
         <CopySheet
           profile={profile}
           onClose={() => setCopying(false)}
-          onEdit={() => {
+          onEdit={demo ? undefined : () => {
             setCopying(false);
             setEditing(true);
           }}
         />
       )}
 
-      {editing && (
+      {!demo && editing && (
         <Editor
           initial={profile}
-          isCustom={isCustom}
           onSave={handleSave}
-          onReset={handleReset}
+          onExploreDemo={exploreDemo}
           onClose={() => setEditing(false)}
           onExport={handleExport}
           onExportAll={handleExportAll}

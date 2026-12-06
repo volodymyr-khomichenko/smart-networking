@@ -17,9 +17,8 @@ import type { User } from "@supabase/supabase-js";
 
 interface EditorProps {
   initial: Profile;
-  isCustom: boolean;
   onSave: (profile: Profile) => boolean;
-  onReset: () => void;
+  onExploreDemo: () => void;
   onClose: () => void;
   onExport?: () => void;
   onExportAll?: () => void;
@@ -53,9 +52,8 @@ const MAX_FAVORITES = 5;
 
 export default function Editor({
   initial,
-  isCustom,
   onSave,
-  onReset,
+  onExploreDemo,
   onClose,
   onExport,
   onExportAll,
@@ -69,20 +67,7 @@ export default function Editor({
   onSignOut,
   onDeleteCloud,
 }: EditorProps) {
-  const [draft, setDraft] = useState<Profile>(() => {
-    const base = clone(initial);
-    if (!isCustom) {
-      // First-time edit of the demo: fields start empty, demo shows as placeholder
-      base.name = "";
-      base.firstName = "";
-      base.lastName = "";
-      base.company = "";
-      base.title = "";
-      base.bio = "";
-      base.initials = "";
-    }
-    return base;
-  });
+  const [draft, setDraft] = useState<Profile>(() => clone(initial));
 
   const favoritesCount = useMemo(
     () => draft.contacts.filter((c) => c.favorite).length,
@@ -502,21 +487,18 @@ export default function Editor({
           + Add card
         </button>
 
-        {isCustom && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="mt-6 w-full rounded-xl px-4 py-3 text-xs font-semibold text-ink-soft underline decoration-line underline-offset-4 transition-colors hover:text-red-500"
-          >
-            Reset to the demo profile
-          </button>
-        )}
-
         <section className="mt-8">
           <h3 className="text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
             Settings
           </h3>
           <div className="mt-3 flex flex-wrap items-center gap-4 text-sm font-semibold text-ink-soft">
+            <button
+              type="button"
+              onClick={onExploreDemo}
+              className="underline decoration-line underline-offset-2 hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+            >
+              Explore Demo
+            </button>
             {onExport && (
               <button
                 type="button"

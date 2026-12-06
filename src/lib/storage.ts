@@ -266,11 +266,12 @@ export function storeProfile(profile: Profile): void {
   storeProfileBook(book);
 }
 
-export function clearStoredProfile(): void {
+export function clearStoredProfile(): boolean {
   try {
     localStorage.removeItem(KEY);
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 

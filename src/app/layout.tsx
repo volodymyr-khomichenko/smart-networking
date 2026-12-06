@@ -6,9 +6,9 @@ import "./globals.css";
 import RegisterSW from "@/components/RegisterSW";
 
 const SITE_URL = "https://smart-networking.khomichenko.com";
-const TITLE = "Smart Networking — Volodymyr Khomichenko";
+const TITLE = "Smart Networking — All Your Links. Ready to Share.";
 const DESCRIPTION =
-  "The networking app for fast offline link sharing. Every link you own in one place — each a QR code with one-tap copy. Installs like a native app and works offline. Google sign-in is optional and syncs your cards.";
+  "Keep your social profiles, contact details and favorite links in one place. Share anything instantly with a QR code.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -34,13 +34,13 @@ export const metadata: Metadata = {
     url: SITE_URL,
     siteName: "Smart Networking",
     type: "website",
-    images: [{ url: "/og.png", width: 1200, height: 630 }],
+    images: [{ url: "/icon-512.png", width: 512, height: 512, alt: "Smart Networking" }],
   },
   twitter: {
-    card: "summary_large_image",
+    card: "summary",
     title: TITLE,
     description: DESCRIPTION,
-    images: ["/og.png"],
+    images: ["/icon-512.png"],
   },
 };
 

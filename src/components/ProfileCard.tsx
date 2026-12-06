@@ -23,6 +23,10 @@ export default function ProfileCard({
 }: ProfileCardProps) {
   const photoRef = useRef<HTMLInputElement>(null);
   const [photoError, setPhotoError] = useState("");
+  const avatarClass = "flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-lanyard text-white font-display text-xl font-semibold tracking-wide";
+  const avatar = profile.photo ? (
+    <img src={profile.photo} alt="" className="h-full w-full object-cover" />
+  ) : profile.initials;
   return (
     <section
       aria-label="Profile"
@@ -64,50 +68,48 @@ export default function ProfileCard({
       </div>
 
       <div className="flex items-center gap-4">
-        <div className="relative h-16 w-16 shrink-0">
-          <button
-            type="button"
-            onClick={() => photoRef.current?.click()}
-            aria-label={profile.photo ? "Change photo" : "Add photo"}
-            className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-lanyard text-white font-display text-xl font-semibold tracking-wide focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
-          >
-            {profile.photo ? (
-              <img src={profile.photo} alt="" className="h-full w-full object-cover" />
-            ) : (
-              profile.initials
-            )}
-          </button>
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-white text-lanyard shadow-[0_1px_4px_rgba(20,22,26,0.25)]"
-          >
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3">
-              <path d="M9 3 7.2 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2h-3.2L15 3H9zm3 12.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4z" />
-            </svg>
-          </span>
-        </div>
-        <input
-          ref={photoRef}
-          type="file"
-          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file || !onPhoto) return;
-            readProfilePhoto(file)
-              .then((photo) => {
-                setPhotoError("");
-                onPhoto(photo);
-              })
-              .catch(() => setPhotoError("Use a JPEG or PNG under 1 MB."));
-          }}
-        />
+        {onPhoto ? (
+          <div className="relative h-16 w-16 shrink-0">
+            <button
+              type="button"
+              onClick={() => photoRef.current?.click()}
+              aria-label={profile.photo ? "Change photo" : "Add photo"}
+              className={`${avatarClass} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard`}
+            >
+              {avatar}
+            </button>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-white text-lanyard shadow-[0_1px_4px_rgba(20,22,26,0.25)]"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3">
+                <path d="M9 3 7.2 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2h-3.2L15 3H9zm3 12.2a3.2 3.2 0 1 1 0-6.4 3.2 3.2 0 0 1 0 6.4z" />
+              </svg>
+            </span>
+            <input
+              ref={photoRef}
+              type="file"
+              accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                readProfilePhoto(file)
+                  .then((photo) => {
+                    setPhotoError("");
+                    onPhoto(photo);
+                  })
+                  .catch(() => setPhotoError("Use a JPEG or PNG under 1 MB."));
+              }}
+            />
+          </div>
+        ) : <div aria-hidden="true" className={`${avatarClass} shrink-0`}>{avatar}</div>}
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold leading-tight tracking-tight">
             {profile.name}
           </h1>
-          <p className="text-sm font-medium text-lanyard">{profile.title}</p>
+          {profile.title && <p className="text-sm font-medium text-lanyard">{profile.title}</p>}
           {profile.company ? (
             <p className="truncate text-sm text-ink-soft">{profile.company}</p>
           ) : null}
@@ -117,9 +119,7 @@ export default function ProfileCard({
         <p className="mt-2 text-xs text-red-500">{photoError}</p>
       ) : null}
 
-      <p className="mt-4 text-sm leading-relaxed text-ink-soft">
-        {profile.bio}
-      </p>
+      {profile.bio && <p className="mt-4 text-sm leading-relaxed text-ink-soft">{profile.bio}</p>}
 
       {(onSaveContact || onCopy) && (
         <div className="mt-4 grid grid-cols-2 gap-2">

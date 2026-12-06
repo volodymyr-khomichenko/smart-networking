@@ -4,6 +4,7 @@ import {
   bookToStored,
   clearCloudSeen,
   clearDirty,
+  clearStoredProfile,
   cloudSeenAt,
   isDirty,
   loadProfileBook,
@@ -91,11 +92,6 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
   ) {
     return { book: current, status: "backup-failed" };
   }
-  if (switching) {
-    clearDirty();
-    clearCloudSeen();
-  }
-
   const supabase = createClient();
   const { data, error } = await supabase
     .from(TABLE)
@@ -105,23 +101,32 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
 
   if (error) throw error;
 
+  const latest = loadProfileBook();
+  if (switching && latest && (!current || !sameBook(current, latest)) && !stashBookForUser(previous!, latest)) {
+    return { book: latest, status: "backup-failed" };
+  }
   if (switching && !data) {
     const own = loadStashedBook(userId);
+    // The previous account's book was stashed above. Leave the active slot empty
+    // for a new account so it cannot pick up the previous account's profile.
+    const saved = own ? storeProfileBook(own) : clearStoredProfile();
+    if (!saved) return { book: latest, status: "backup-failed" };
+    clearDirty();
+    clearCloudSeen();
     rememberSyncUser(userId);
-    if (own) {
-      storeProfileBook(own);
-      clearDirty();
-      return { book: own, status: "synced" };
-    }
+    if (own) return { book: own, status: "synced" };
     return { book: null, status: "empty-account" };
   }
 
-  const local = switching ? null : loadProfileBook();
+  const local = switching ? null : latest;
   const dirty = switching ? false : isDirty();
   const cloud = data ? parseStoredBook(data.data) : null;
   const updatedAt = data && typeof data.updated_at === "string" ? data.updated_at : null;
 
+  if (data && !cloud && !local) throw new Error("Unreadable cloud profile");
+
   if (!data || !cloud) {
+    if (!data) clearCloudSeen();
     if (local) {
       const wrote = await writeCloud(userId, local, null, false);
       if (wrote === "conflict") {
@@ -161,8 +166,10 @@ export async function reconcileCloud(userId: string): Promise<ReconcileResult> {
   if (local && !sameBook(local, cloud) && !saveBackupBook(local)) {
     return { book: local, status: "backup-failed" };
   }
-  storeProfileBook(cloud);
+  const saved = storeProfileBook(cloud);
+  if (switching && !saved) return { book: latest, status: "backup-failed" };
   clearDirty();
+  if (switching) clearCloudSeen();
   if (updatedAt) rememberCloudSeen(updatedAt);
   rememberSyncUser(userId);
   return { book: cloud, status: "synced" };

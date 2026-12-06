@@ -1,10 +1,3 @@
-// ---------------------------------------------------------------------------
-// Smart Networking — profile configuration
-//
-// This is the only file you need to edit.
-// Update the values below whenever your links change.
-// ---------------------------------------------------------------------------
-
 export type ContactType = "url" | "email" | "phone" | "vcard";
 
 export type ModeId = "business" | "personal" | "hobby";
@@ -55,13 +48,13 @@ export interface Profile {
   firstName: string;
   /** Family name — copied on its own. */
   lastName: string;
-  /** Organization. Empty in the public demo; filled locally if you have one. */
+  /** Organization. */
   company: string;
   title: string;
   bio: string;
-  /** Shown in the avatar circle when no photo is set, e.g. "VK" */
+  /** Shown in the avatar circle when no photo is set, e.g. "AM" */
   initials: string;
-  /** Portrait uploaded on this device. A data URL, kept only in the local card. */
+  /** Portrait uploaded on this device and stored as a data URL. */
   photo?: string;
   /**
    * What this profile puts in the share QR.
@@ -76,218 +69,64 @@ export interface Profile {
 }
 
 export const profile: Profile = {
-  name: "Volodymyr Khomichenko",
-  firstName: "Volodymyr",
-  lastName: "Khomichenko",
-  company: "Zoolatech",
-  title: "Senior Marketing Director",
-  bio: "12+ years in marketing, 8+ in B2B tech. Author of The Marketing Behind Rapid Growth book, podcast and newsletter.",
-  initials: "VK",
-  tabs: [
-    { id: "business", label: "Business" },
-    { id: "personal", label: "Personal" },
-    { id: "hobby", label: "Hobby" },
-  ],
+  name: "Alex Morgan",
+  firstName: "Alex",
+  lastName: "Morgan",
+  company: "Example Company",
+  title: "Marketing Manager",
+  bio: "Connecting with people and sharing what matters.",
+  initials: "AM",
+  tabs: DEFAULT_TABS.map((tab) => ({ ...tab })),
   contacts: [
     {
       id: "linkedin",
       favorite: true,
       label: "LinkedIn",
-      hint: "Let's connect professionally",
+      hint: "Example professional profile",
       type: "url",
       modes: ["business"],
-      value: "https://www.linkedin.com/in/volodymyrkh/",
+      value: "https://example.com/linkedin",
+    },
+    {
+      id: "instagram",
+      label: "Instagram",
+      hint: "Example social profile",
+      type: "url",
+      modes: ["personal"],
+      value: "https://example.com/instagram",
+    },
+    {
+      id: "email",
+      label: "Email",
+      hint: "Example email address",
+      type: "email",
+      modes: ["business"],
+      value: "alex.morgan@example.com",
+    },
+    {
+      id: "phone",
+      label: "Phone",
+      hint: "Example phone number",
+      type: "phone",
+      modes: ["personal"],
+      value: "+1 202 555 0142",
     },
     {
       id: "website",
       favorite: true,
       label: "Website",
-      hint: "My personal hub — book, podcast, articles",
+      hint: "Example personal website",
       type: "url",
       modes: ["hobby"],
-      value: "https://khomichenko.com/",
+      value: "https://example.com/",
     },
     {
       id: "calendly",
       label: "Calendly",
-      hint: "Book a meeting with me",
+      hint: "Example booking link",
       type: "url",
       modes: ["business"],
-      value: "https://calendly.com/khomichenko/booking",
-    },
-    {
-      id: "substack",
-      label: "Substack",
-      hint: "My newsletter: Rapid Growth",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://substack.com/@rapidgrowth",
-    },
-    {
-      id: "apple-podcasts",
-      label: "Apple Podcasts",
-      hint: "My podcast on Apple Podcasts",
-      type: "url",
-      modes: ["hobby"],
-      value:
-        "https://podcasts.apple.com/us/podcast/the-marketing-behind-rapid-growth/id6783273819",
-    },
-    {
-      id: "spotify",
-      label: "Spotify",
-      hint: "My podcast on Spotify",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://open.spotify.com/show/033xOGviIOxl8R0FtlNnen",
-    },
-    {
-      id: "youtube",
-      label: "YouTube",
-      hint: "Podcast episodes in video",
-      type: "url",
-      modes: ["hobby"],
-      value:
-        "https://www.youtube.com/playlist?list=PLE1kZdLcUjyJH8Vt221NXKmYFOB7az_YU",
-    },
-    {
-      id: "x",
-      label: "X / Twitter",
-      hint: "Daily takes on B2B marketing",
-      type: "url",
-      modes: ["business"],
-      value: "https://x.com/V_Khomichenko",
-    },
-    {
-      id: "medium",
-      label: "Medium",
-      hint: "My marketing articles",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://medium.com/@Khomichenko",
-    },
-    {
-      id: "hackernoon",
-      label: "HackerNoon",
-      hint: "My tech & growth stories",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://hackernoon.com/u/khomichenko",
-    },
-    {
-      id: "amazon",
-      favorite: true,
-      label: "Amazon",
-      hint: "My book on Amazon",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://amazon.com/author/khomichenko",
-    },
-    {
-      id: "goodreads",
-      label: "Goodreads",
-      hint: "My author page on Goodreads",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://www.goodreads.com/khomichenko",
-    },
-    {
-      id: "producthunt",
-      label: "Product Hunt",
-      hint: "My launches & product picks",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://www.producthunt.com/@khomichenko",
-    },
-    {
-      id: "github",
-      label: "GitHub",
-      hint: "My side projects (like this one)",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://github.com/volodymyr-khomichenko",
-    },
-    {
-      id: "instagram",
-      label: "Instagram",
-      hint: "Photos & behind the scenes",
-      type: "url",
-      modes: ["personal"],
-      value: "https://www.instagram.com/khomichenko/",
-    },
-    {
-      id: "threads",
-      label: "Threads",
-      hint: "Daily thoughts on Threads",
-      type: "url",
-      modes: ["personal"],
-      value: "https://www.threads.com/@khomichenko",
-    },
-    {
-      id: "tiktok",
-      label: "TikTok",
-      hint: "Behind Rapid Growth in short video",
-      type: "url",
-      modes: ["hobby"],
-      value: "https://www.tiktok.com/@volodymyr.khomichenko",
-    },
-    {
-      id: "facebook",
-      label: "Facebook",
-      hint: "Let's connect on Facebook",
-      type: "url",
-      modes: ["personal"],
-      value: "https://www.facebook.com/vladimir.khomichenko",
-    },
-    {
-      id: "bluesky",
-      label: "Bluesky",
-      hint: "Find me on Bluesky",
-      type: "url",
-      modes: ["business"],
-      value: "https://bsky.app/profile/khomichenko.com",
-    },
-    {
-      id: "mastodon",
-      label: "Mastodon",
-      hint: "Find me on Mastodon",
-      type: "url",
-      modes: ["business"],
-      value: "https://mastodon.social/@Khomichenko",
-    },
-    {
-      id: "pinterest",
-      label: "Pinterest",
-      hint: "My boards & visual ideas",
-      type: "url",
-      modes: ["business"],
-      value: "https://www.pinterest.com/khomichenko/",
-    },
-    {
-      id: "smart-networking",
-      label: "Smart Networking",
-      hint: "This very app — my AI-built side project",
-      type: "url",
-      icon: "app",
-      modes: ["hobby"],
-      value: "https://smart-networking.khomichenko.com",
-    },
-    {
-      id: "speaker-copilot",
-      label: "Speaker Copilot",
-      hint: "My AI-built side project",
-      type: "url",
-      icon: "app",
-      modes: ["hobby"],
-      value: "https://speaker-copilot.khomichenko.com/",
-    },
-    {
-      id: "fast-comment",
-      label: "Fast Comment",
-      hint: "My AI-built side project",
-      type: "url",
-      icon: "chat",
-      modes: ["hobby"],
-      value: "https://fast-comment.khomichenko.com/",
+      value: "https://example.com/calendly",
     },
   ],
 };

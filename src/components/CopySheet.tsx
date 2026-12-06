@@ -6,7 +6,7 @@ import { FormField, formFields, Profile } from "@/data/profile";
 interface CopySheetProps {
   profile: Profile;
   onClose: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }
 
 async function copyText(text: string) {
@@ -95,7 +95,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
                     {empty ? "Not set yet" : field.value}
                   </span>
                 </button>
-                {empty ? (
+                {empty ? onEdit && (
                   <button
                     type="button"
                     onClick={onEdit}

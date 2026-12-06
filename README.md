@@ -6,8 +6,6 @@ The networking app for fast offline link sharing. Online, sharing a link takes o
 
 🚀 **Launched on [Product Hunt](https://www.producthunt.com/products/smart-networking)** — feedback welcome!
 
-![Smart Networking](public/og.png)
-
 ## The Problem
 
 It's not just conferences. It's every "oh, send me that link" moment:
@@ -31,7 +29,7 @@ It's not just conferences. It's every "oh, send me that link" moment:
 - **Native share** — send any link through your phone's share sheet.
 - **Pinned favorites** — up to 5 links always on top; re-pin in two taps as your context changes.
 - **Tabs** — organize links into Business / Personal / Hobby (rename them however you like).
-- **Built-in editor** — open the demo, tap Edit, make it yours. It stays on this device. Google sign-in is optional and syncs the card across your devices.
+- **Built-in editor** — create your profile, then use Edit to customize it or export a backup. It stays on this device. Google sign-in is optional and syncs the card across your devices.
 - **30 icons** — brands plus generic glyphs for any custom link.
 - **A real app feel, no App Store** — installs on iOS & Android straight from the browser: home screen icon, full-screen, always up to date.
 - **Works offline** — QR codes are generated on-device, so everything scans even with zero connection.
@@ -40,13 +38,11 @@ It's not just conferences. It's every "oh, send me that link" moment:
 
 ## Try It
 
-1. Open the demo on your phone.
-2. Tap any card and scan the QR code with another phone.
-3. Tap the star on any card — it jumps to your pinned row.
-4. Tap **Edit** to replace the demo profile with your own — it stays on your device.
-5. Tap the blue **+** in the header to add a link, email, or phone number in seconds.
-6. Swipe any card right to archive it, or left to edit it in place.
-7. Add the page to your home screen for the full app experience.
+1. Tap **Explore Demo** to try QR codes, favorites, and categories with fictional links.
+2. Tap **Create My Profile**, enter your name, and submit.
+3. Tap **Add Your First Link** to add a link, email, or phone number.
+4. Open **Edit** to change your profile or use **Export all profiles** to back it up.
+5. Add the page to your home screen for the full app experience.
 
 ## Run Your Own
 
@@ -57,7 +53,7 @@ npm install
 npm run dev
 ```
 
-To make a permanent card with your own data, edit `src/data/profile.ts` (name, title, bio, tabs, links, favorites), then deploy:
+To host your own instance:
 
 1. Push the repository to GitHub.
 2. Import it at [vercel.com/new](https://vercel.com/new) — Next.js is detected automatically.
