@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Contact, Profile, qrValueFor, shareSelection, ShareField, ShareSelection } from "@/data/profile";
 import { shareCardValue } from "@/lib/card";
+import { copyText } from "@/lib/clipboard";
 
 interface QRModalProps {
   contact: Contact;
@@ -35,38 +36,28 @@ export default function QRModal({
   onUsed,
 }: QRModalProps) {
   const plain = qrValueFor(contact, profile);
-  const [value, setValue] = useState(plain);
-  const [copied, setCopied] = useState(false);
+  const [vCard, setVCard] = useState<{ profile: Profile; value: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ id: string; text: string; copied: boolean } | null>(null);
   const [canShare, setCanShare] = useState(false);
   const [editingShare, setEditingShare] = useState(false);
   const [full, setFull] = useState(false);
-  const [qrSize, setQrSize] = useState(260);
-  const branded = value.length <= 320;
   const isCard = contact.type === "vcard";
+  const value = isCard && vCard?.profile === profile ? vCard.value : plain;
+  const branded = value.length <= 320;
   const switchable = queue.length > 1;
-  const startX = useRef(0);
+  const startX = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isCard) return;
     let live = true;
-    setValue(plain);
-    if (contact.type !== "vcard") return;
     shareCardValue(profile).then((next) => {
-      if (live) setValue(next);
+      if (live) setVCard({ profile, value: next });
     });
     return () => {
       live = false;
     };
-  }, [contact, profile, plain]);
-
-  useEffect(() => {
-    const measure = () => {
-      const edge = Math.min(window.innerWidth, window.innerHeight);
-      setQrSize(full ? Math.max(220, edge - 128) : 260);
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [full]);
+  }, [isCard, profile]);
 
   useEffect(() => {
     if (!full || !("wakeLock" in navigator)) return;
@@ -106,48 +97,51 @@ export default function QRModal({
   };
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    setCanShare(typeof navigator.share === "function");
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    dialogRef.current?.focus({ preventScroll: true });
+  }, [editingShare, full]);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
       if (editingShare) setEditingShare(false);
       else if (full) setFull(false);
       else onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    setCanShare(typeof navigator !== "undefined" && !!navigator.share);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [onClose, editingShare, full]);
+    } else if (!editingShare && switchable && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      stepQueue(event.key === "ArrowLeft" ? -1 : 1);
+    }
+  };
+
+  const reportFeedback = (text: string, copied = false) => {
+    const message = { id: contact.id, text, copied };
+    setFeedback(message);
+    window.setTimeout(() => setFeedback((current) => current === message ? null : current), 2500);
+  };
 
   const copyValue = async () => {
-    const text = contact.value;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-      } catch {
-        /* ignore */
-      }
-      document.body.removeChild(ta);
-    }
-    setCopied(true);
-    onUsed?.();
-    setTimeout(() => setCopied(false), 2000);
+    const copied = await copyText(contact.value);
+    reportFeedback(copied ? "Copied" : "Couldn't copy this link.", copied);
+    if (copied) onUsed?.();
   };
 
   const shareValue = async () => {
     try {
       await navigator.share({ title: contact.label, url: contact.value });
       onUsed?.();
-    } catch {
-      /* user dismissed the share sheet */
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        reportFeedback("Couldn't share this link.");
+      }
     }
   };
 
@@ -156,6 +150,8 @@ export default function QRModal({
     contact.type === "email" ||
     contact.type === "phone";
   const canShareThis = canShare && contact.type === "url";
+  const currentFeedback = feedback?.id === contact.id ? feedback : null;
+  const copied = currentFeedback?.copied ?? false;
   const selected = shareSelection(profile);
 
   const setShare = (share: ShareSelection) => {
@@ -195,14 +191,17 @@ export default function QRModal({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={`QR code for ${contact.label}`}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-y-auto bg-card px-6 py-8"
+      className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-card px-4 py-6 outline-none"
       onClick={onClose}
+      onKeyDown={onKeyDown}
     >
       <div
-        className="flex w-full max-w-sm flex-col items-center"
+        className={`my-auto flex w-full flex-col items-center ${full ? "max-w-lg" : "max-w-sm"}`}
         onClick={(e) => e.stopPropagation()}
       >
         <p className="font-display text-lg font-semibold">{contact.label}</p>
@@ -258,157 +257,156 @@ export default function QRModal({
           </div>
         ) : (
           <>
-        <div
-          className="relative mt-8 flex w-full items-center justify-center"
-          onPointerDown={(event) => {
-            startX.current = event.clientX;
-          }}
-          onPointerUp={(event) => {
-            const delta = event.clientX - startX.current;
-            if (delta <= -48) stepQueue(1);
-            else if (delta >= 48) stepQueue(-1);
-          }}
-        >
-          {switchable ? (
-            <button
-              type="button"
-              aria-label="Previous QR code"
-              onClick={() => stepQueue(-1)}
-              className="absolute left-0 hidden h-10 w-10 items-center justify-center rounded-full border border-line text-lg text-ink sm:flex"
+            <div
+              className="relative mt-6 w-fit max-w-full touch-pan-y bg-white p-4"
+              onPointerDown={(event) => { startX.current = event.clientX; }}
+              onPointerCancel={() => { startX.current = null; }}
+              onPointerUp={(event) => {
+                if (startX.current === null) return;
+                const delta = event.clientX - startX.current;
+                startX.current = null;
+                if (delta <= -48) stepQueue(1);
+                else if (delta >= 48) stepQueue(-1);
+              }}
             >
-              ‹
-            </button>
-          ) : null}
-          <div className={`relative p-5 ${full ? "bg-white" : ""}`}>
-          <Corner className="left-0 top-0 border-l-4 border-t-4 rounded-tl-lg" />
-          <Corner className="right-0 top-0 border-r-4 border-t-4 rounded-tr-lg" />
-          <Corner className="bottom-0 left-0 border-b-4 border-l-4 rounded-bl-lg" />
-          <Corner className="bottom-0 right-0 border-b-4 border-r-4 rounded-br-lg" />
-          <QRCodeSVG
-            value={value}
-            size={qrSize}
-            level={branded ? "H" : "M"}
-            boostLevel={false}
-            marginSize={2}
-            bgColor="#ffffff"
-            fgColor="#14161a"
-            className="h-auto w-full"
-            style={{ maxWidth: qrSize }}
-            imageSettings={
-              branded
-                ? {
-                    src: "/icon-512.png",
-                    height: full ? 72 : 52,
-                    width: full ? 72 : 52,
-                    excavate: true,
-                  }
-                : undefined
-            }
-          />
-          </div>
-          {switchable ? (
-            <button
-              type="button"
-              aria-label="Next QR code"
-              onClick={() => stepQueue(1)}
-              className="absolute right-0 hidden h-10 w-10 items-center justify-center rounded-full border border-line text-lg text-ink sm:flex"
-            >
-              ›
-            </button>
-          ) : null}
-        </div>
-        {!full ? (
-          <button
-            type="button"
-            onClick={() => setFull(true)}
-            className="mt-4 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2"
-          >
-            Full screen
-          </button>
-        ) : null}
-        {!full ? (
-        <p className="mt-4 font-display text-base font-semibold tracking-tight text-ink">
-          Smart Networking
-        </p>
-        ) : null}
-
-        {showActions && !full && (
-          <>
-            <div className="mt-4 flex max-w-full items-center gap-1 rounded-lg border border-line py-1 pl-3 pr-1">
-              <a
-                href={value}
-                target={contact.type === "url" ? "_blank" : undefined}
-                rel={contact.type === "url" ? "noopener noreferrer" : undefined}
-                aria-label={`Open ${contact.label}`}
-                className="min-w-0 truncate py-1.5 text-xs text-ink-soft underline decoration-line underline-offset-2 transition-colors hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
-              >
-                {contact.value}
-              </a>
-              <button
-                type="button"
-                onClick={copyValue}
-                aria-label={`Copy ${contact.label}`}
-                title={copied ? "Copied!" : "Copy"}
-                className={`shrink-0 rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
-                  copied
-                    ? "text-lanyard"
-                    : "text-ink-soft hover:bg-lanyard-soft hover:text-lanyard"
-                }`}
-              >
-                {copied ? (
-                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
-                    <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
-                    <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
-                  </svg>
-                )}
-              </button>
+              <Corner className="left-0 top-0 border-l-4 border-t-4 rounded-tl-lg" />
+              <Corner className="right-0 top-0 border-r-4 border-t-4 rounded-tr-lg" />
+              <Corner className="bottom-0 left-0 border-b-4 border-l-4 rounded-bl-lg" />
+              <Corner className="bottom-0 right-0 border-b-4 border-r-4 rounded-br-lg" />
+              <QRCodeSVG
+                value={value}
+                size={full ? 440 : 260}
+                level={branded ? "H" : "M"}
+                boostLevel={false}
+                marginSize={4}
+                bgColor="#ffffff"
+                fgColor="#14161a"
+                className="h-auto max-w-full"
+                style={full ? { width: "clamp(144px, min(calc(100vw - 80px), calc(100dvh - 190px)), 440px)" } : undefined}
+                imageSettings={branded ? {
+                  src: "/icon-512.png",
+                  height: full ? 60 : 44,
+                  width: full ? 60 : 44,
+                  excavate: true,
+                } : undefined}
+              />
             </div>
 
-            {canShareThis && (
-              <button
-                type="button"
-                onClick={shareValue}
-                className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-lanyard transition-colors hover:bg-lanyard-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
-                  <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
-                </svg>
-                Share link
-              </button>
+            {(!full || switchable) && (
+              <div className="mt-2 flex w-full items-center justify-center gap-3">
+                {switchable && (
+                  <button
+                    type="button"
+                    aria-label="Previous QR code"
+                    onClick={() => stepQueue(-1)}
+                    className="h-11 w-11 rounded-full border border-line text-xl text-ink hover:border-lanyard"
+                  >
+                    ‹
+                  </button>
+                )}
+                {!full && (
+                  <button
+                    type="button"
+                    onClick={() => setFull(true)}
+                    className="min-h-11 rounded-lg px-3 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2"
+                  >
+                    Full screen
+                  </button>
+                )}
+                {switchable && (
+                  <button
+                    type="button"
+                    aria-label="Next QR code"
+                    onClick={() => stepQueue(1)}
+                    className="h-11 w-11 rounded-full border border-line text-xl text-ink hover:border-lanyard"
+                  >
+                    ›
+                  </button>
+                )}
+              </div>
             )}
-          </>
-        )}
 
-        {isCard && !full && (
-          <div className="mt-4 w-full text-center">
-            <p className="text-xs leading-relaxed text-ink-soft">
-              {included.length ? included.join(" · ") : "Nothing selected"}
-            </p>
-            {!branded && (
-              <p className="mt-1 text-xs text-ink-soft">
-                Too long for the logo. The code still scans.
-              </p>
+            {showActions && !full && (
+              <>
+                <div className="mt-4 flex max-w-full items-center gap-1 rounded-lg border border-line py-1 pl-3 pr-1">
+                  <a
+                    href={value}
+                    target={contact.type === "url" ? "_blank" : undefined}
+                    rel={contact.type === "url" ? "noopener noreferrer" : undefined}
+                    aria-label={`Open ${contact.label}`}
+                    className="min-w-0 truncate py-1.5 text-xs text-ink-soft underline decoration-line underline-offset-2 transition-colors hover:text-lanyard focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+                  >
+                    {contact.value}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={copyValue}
+                    aria-label={`Copy ${contact.label}`}
+                    title={copied ? "Copied!" : "Copy"}
+                    className={`shrink-0 rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard ${
+                      copied
+                        ? "text-lanyard"
+                        : "text-ink-soft hover:bg-lanyard-soft hover:text-lanyard"
+                    }`}
+                  >
+                    {copied ? (
+                      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
+                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
+                        <path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
+
+                {canShareThis && (
+                  <button
+                    type="button"
+                    onClick={shareValue}
+                    className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-lanyard transition-colors hover:bg-lanyard-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">
+                      <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+                    </svg>
+                    Share link
+                  </button>
+                )}
+              </>
             )}
+
+            {currentFeedback && !full && (
+              <p role="status" className="mt-2 text-sm text-ink-soft">{currentFeedback.text}</p>
+            )}
+
+            {isCard && !full && (
+              <div className="mt-4 w-full text-center">
+                <p className="text-xs leading-relaxed text-ink-soft">
+                  {included.length ? included.join(" · ") : "Nothing selected"}
+                </p>
+                {!branded && (
+                  <p className="mt-1 text-xs text-ink-soft">
+                    Too long for the logo. The code still scans.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setEditingShare(true)}
+                  className="mt-3 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+                >
+                  Edit shared data
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => setEditingShare(true)}
-              className="mt-3 text-sm font-semibold text-lanyard underline decoration-line underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
+              onClick={full ? () => setFull(false) : onClose}
+              className="mt-8 w-full rounded-xl bg-ink px-6 py-3.5 font-display text-base font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
             >
-              Edit shared data
+              {full ? "Back" : "Close"}
             </button>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={full ? () => setFull(false) : onClose}
-          className="mt-8 w-full rounded-xl bg-ink px-6 py-3.5 font-display text-base font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
-        >
-          {full ? "Back" : "Close"}
-        </button>
           </>
         )}
       </div>

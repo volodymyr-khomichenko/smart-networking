@@ -5,6 +5,7 @@ import {
   createProfile,
   matchingContacts,
   qrQueue,
+  recentContacts,
   rememberRecent,
   renameProfile,
 } from "@/lib/profile-edits";
@@ -33,6 +34,41 @@ describe("phase 2", () => {
     expect(suggestion?.tabId).toBe("business");
     expect(suggestion?.hint).toContain("linkedin.com");
     expect(suggestCard("ada@example.com", demoProfile.tabs)?.type).toBe("email");
+  });
+
+  it("uses the chosen type for suggestions and validates phone-shaped input before inferring it", () => {
+    expect(suggestCard("+1 202 555 0142", demoProfile.tabs)).toMatchObject({
+      type: "phone", icon: "phone", label: "Phone", tabId: "personal",
+    });
+    expect(suggestCard("192.168.0.10", demoProfile.tabs)?.type).toBe("url");
+    expect(suggestCard("linkedin.com/in/ada", demoProfile.tabs, "email")).toMatchObject({
+      type: "email", icon: "email", label: "Email", tabId: "business",
+    });
+    expect(suggestCard("https://user@example.com", demoProfile.tabs)?.type).toBe("url");
+  });
+
+  it("searches titles, descriptions and addresses across categories while excluding archives", () => {
+    const contacts = [
+      { ...demoProfile.contacts[0], archived: true },
+      demoProfile.contacts[1],
+    ];
+    expect(matchingContacts(contacts, "hobby", "  SOCIAL PROFILE  ")).toEqual([contacts[1]]);
+    expect(matchingContacts(contacts, "business", "example.com/Instagram")).toEqual([contacts[1]]);
+    expect(matchingContacts(contacts, "all", "linkedin")).toEqual([]);
+    expect(matchingContacts(contacts, "business", "   ")).toEqual([]);
+  });
+
+  it("shows unique recent shortcuts without favorites, missing cards or archived cards", () => {
+    const [linkedin, instagram, email] = demoProfile.contacts;
+    const profile = {
+      ...demoProfile,
+      contacts: [linkedin, instagram, { ...email, archived: true }],
+      recentIds: [linkedin.id, email.id, "deleted", instagram.id, instagram.id],
+    };
+    expect(recentContacts(profile, [linkedin])).toEqual([instagram]);
+    expect(recentContacts(profile, []).map((item) => item.id)).toEqual([linkedin.id, instagram.id]);
+    expect(profile.recentIds).toEqual([linkedin.id, email.id, "deleted", instagram.id, instagram.id]);
+    expect(recentContacts(demoProfile, [])).toEqual([]);
   });
 
   it("keeps five unique recent cards, newest first", () => {

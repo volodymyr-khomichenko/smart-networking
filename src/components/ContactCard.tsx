@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import { Contact } from "@/data/profile";
 import { BrandIcon } from "@/components/icons";
+import { copyText } from "@/lib/clipboard";
 
 interface ContactCardProps {
   contact: Contact;
@@ -33,7 +34,7 @@ export default function ContactCard({
 }: ContactCardProps) {
   const pinned = contact.favorite ?? false;
   const [dx, setDx] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
   const drag = useRef<{ startX: number; startDx: number; active: boolean }>({
     startX: 0,
     startDx: 0,
@@ -77,23 +78,10 @@ export default function ContactCard({
   const copyLink = async () => {
     const text = contact.value.trim();
     if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-      } catch {
-        /* ignore */
-      }
-      document.body.removeChild(ta);
-    }
-    setCopied(true);
-    onUsed?.(contact);
-    setTimeout(() => setCopied(false), 1500);
+    const copied = await copyText(text);
+    setCopyStatus(copied ? "Copied" : "Couldn't copy");
+    if (copied) onUsed?.(contact);
+    setTimeout(() => setCopyStatus(""), 1500);
   };
 
   return (
@@ -169,9 +157,10 @@ export default function ContactCard({
                 aria-label={`Copy ${contact.label}`}
                 className="block w-full truncate text-left text-xs text-lanyard underline decoration-line underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lanyard"
               >
-                {copied ? "Copied" : contact.value}
+                {copyStatus || contact.value}
               </button>
             )}
+            <span role="status" className="sr-only">{copyStatus}</span>
           </span>
 
           <button

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FormField, formFields, Profile } from "@/data/profile";
+import { copyText } from "@/lib/clipboard";
 
 interface CopySheetProps {
   profile: Profile;
@@ -9,26 +10,10 @@ interface CopySheetProps {
   onEdit?: () => void;
 }
 
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-    } catch {
-      /* ignore */
-    }
-    document.body.removeChild(ta);
-  }
-}
-
 export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) {
   const fields = formFields(profile);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState("");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -42,7 +27,12 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
 
   const copyField = async (field: FormField) => {
     if (!field.value) return;
-    await copyText(field.value);
+    if (!await copyText(field.value)) {
+      setCopiedId(null);
+      setCopyError(`Couldn't copy ${field.label}.`);
+      return;
+    }
+    setCopyError("");
     setCopiedId(field.id);
     window.setTimeout(() => setCopiedId((id) => (id === field.id ? null : id)), 1600);
   };
@@ -68,6 +58,7 @@ export default function CopySheet({ profile, onClose, onEdit }: CopySheetProps) 
         <p className="mt-2 text-sm leading-relaxed text-ink-soft">
           Tap a line to copy just that value, then paste it into the registration form.
         </p>
+        {copyError && <p role="status" className="mt-2 text-sm text-ink-soft">{copyError}</p>}
 
         <div className="mt-5 space-y-2">
           {fields.map((field) => {

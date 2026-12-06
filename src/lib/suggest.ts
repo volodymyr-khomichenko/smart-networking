@@ -1,5 +1,6 @@
-import { ContactType, Tab } from "@/data/profile";
+import { ContactType, ModeId, Tab } from "@/data/profile";
 import { iconForValue } from "@/lib/icon-match";
+import { validateContactValue } from "@/lib/validate";
 
 const NAMES: Record<string, string> = {
   linkedin: "LinkedIn",
@@ -28,7 +29,7 @@ const NAMES: Record<string, string> = {
   link: "Link",
 };
 
-const TAB_FOR_ICON: Record<string, string> = {
+const TAB_FOR_ICON: Record<string, ModeId> = {
   linkedin: "business",
   calendly: "business",
   github: "business",
@@ -56,20 +57,24 @@ export interface CardSuggestion {
   value: string;
   label: string;
   icon: string;
-  tabId: string;
+  tabId: ModeId;
   hint: string;
 }
 
-function tabOrFirst(tabs: Tab[], wanted: string): string {
+function tabOrFirst(tabs: Tab[], wanted: ModeId): ModeId {
   return tabs.some((tab) => tab.id === wanted) ? wanted : (tabs[0]?.id ?? "business");
 }
 
 /** Suggest a card from pasted text. No network requests. */
-export function suggestCard(raw: string, tabs: Tab[]): CardSuggestion | null {
+export function suggestCard(
+  raw: string,
+  tabs: Tab[],
+  preferredType?: CardSuggestion["type"]
+): CardSuggestion | null {
   const value = raw.trim();
   if (!value) return null;
 
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+  if (preferredType === "email" || (!preferredType && !value.includes("://") && !validateContactValue("email", value).error)) {
     return {
       type: "email",
       value,
@@ -80,9 +85,8 @@ export function suggestCard(raw: string, tabs: Tab[]): CardSuggestion | null {
     };
   }
 
-  const compact = value.replace(/[^\d+]/g, "");
-  const digits = compact.replace(/\D/g, "");
-  if (!/[a-z]/i.test(value) && digits.length >= 7 && digits.length <= 15 && !value.includes("http")) {
+  const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/.test(value);
+  if (preferredType === "phone" || (!preferredType && !ipv4 && !validateContactValue("phone", value).error)) {
     return {
       type: "phone",
       value,

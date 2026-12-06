@@ -99,6 +99,19 @@ export function rememberRecent(ids: string[] | undefined, id: string): string[] 
   return [id, ...(ids ?? []).filter((item) => item !== id)].slice(0, 5);
 }
 
+export function recentContacts(profile: Profile, pinned: Contact[]): Contact[] {
+  const pinnedIds = new Set(pinned.map((contact) => contact.id));
+  const available = new Map(
+    profile.contacts
+      .filter((contact) => !contact.archived && !pinnedIds.has(contact.id))
+      .map((contact) => [contact.id, contact])
+  );
+  return [...new Set(profile.recentIds)].flatMap((id) => {
+    const contact = available.get(id);
+    return contact ? [contact] : [];
+  }).slice(0, 5);
+}
+
 /** A search looks through every category. An empty search stays on the active tab. */
 export function matchingContacts(contacts: Contact[], mode: string, query: string): Contact[] {
   const q = query.trim().toLowerCase();

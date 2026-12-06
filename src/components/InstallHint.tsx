@@ -16,51 +16,55 @@ const DISMISS_KEY = "smart-networking-install-dismissed";
  * - iOS Safari: shows a short "Share → Add to Home Screen" hint.
  * Never shows if already installed, or once dismissed.
  */
-export default function InstallHint() {
+export default function InstallHint({ visible }: { visible: boolean }) {
   const [deferred, setDeferred] = useState<BIPEvent | null>(null);
-  const [show, setShow] = useState(false);
-  const [iosHint, setIosHint] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [installed, setInstalled] = useState(false);
+  const [iosSafari, setIosSafari] = useState(false);
+  const [iosHintReady, setIosHintReady] = useState(false);
+  const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
-    const dismissed = (() => {
-      try {
-        return localStorage.getItem(DISMISS_KEY) === "1";
-      } catch {
-        return false;
-      }
-    })();
+    try {
+      setDismissed(localStorage.getItem(DISMISS_KEY) === "1");
+    } catch {
+      /* Dismissal still works in memory. */
+    }
     const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    if (dismissed || standalone) return;
+    if (standalone) return;
 
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferred(e as BIPEvent);
-      setShow(true);
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferred(event as BIPEvent);
+    };
+    const onInstalled = () => {
+      setInstalled(true);
+      setDeferred(null);
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
 
-    const isIOS = /iphone|ipad|ipod/i.test(window.navigator.userAgent);
-    const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(
-      window.navigator.userAgent
-    );
-    let t: ReturnType<typeof setTimeout> | undefined;
-    if (isIOS && isSafari) {
-      t = setTimeout(() => {
-        setIosHint(true);
-        setShow(true);
-      }, 2500);
-    }
+    const { userAgent, platform, maxTouchPoints } = navigator;
+    const isIOS = /iphone|ipad|ipod/i.test(userAgent) || (platform === "MacIntel" && maxTouchPoints > 1);
+    const isSafari = /safari/i.test(userAgent) && !/chrome|android|crios|fxios|edgios/i.test(userAgent);
+    setIosSafari(isIOS && isSafari);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", onPrompt);
-      if (t) clearTimeout(t);
+      window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
 
+  useEffect(() => {
+    if (!visible || !iosSafari || dismissed || installed || iosHintReady) return;
+    const timer = window.setTimeout(() => setIosHintReady(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [visible, iosSafari, dismissed, installed, iosHintReady]);
+
   const dismiss = () => {
-    setShow(false);
+    setDismissed(true);
     try {
       localStorage.setItem(DISMISS_KEY, "1");
     } catch {
@@ -69,14 +73,21 @@ export default function InstallHint() {
   };
 
   const install = async () => {
-    if (!deferred) return;
-    await deferred.prompt();
-    await deferred.userChoice;
-    setDeferred(null);
-    dismiss();
+    if (!deferred || installing) return;
+    setInstalling(true);
+    try {
+      await deferred.prompt();
+      await deferred.userChoice;
+      dismiss();
+    } catch {
+      /* The browser may already have consumed the prompt. */
+    } finally {
+      setDeferred(null);
+      setInstalling(false);
+    }
   };
 
-  if (!show) return null;
+  if (!visible || dismissed || installed || (!iosHintReady && !deferred)) return null;
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4">
@@ -87,21 +98,21 @@ export default function InstallHint() {
           </svg>
         </span>
         <p className="min-w-0 flex-1 text-sm leading-snug text-ink">
-          {iosHint ? (
+          {iosHintReady ? (
             <>
-              Install this app: tap{" "}
-              <span className="font-semibold">Share</span> →{" "}
-              <span className="font-semibold">Add to Home Screen</span>
+              In Safari, tap <span className="font-semibold">Share</span>, then{" "}
+              <span className="font-semibold">Add to Home Screen</span>.
             </>
           ) : (
             <>Add Smart Networking to your home screen — works offline.</>
           )}
         </p>
-        {!iosHint && deferred && (
+        {!iosHintReady && deferred && (
           <button
             type="button"
             onClick={install}
-            className="shrink-0 rounded-lg bg-lanyard px-3 py-2 text-sm font-semibold text-white hover:opacity-90"
+            disabled={installing}
+            className="shrink-0 rounded-lg bg-lanyard px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
           >
             Install
           </button>
@@ -109,7 +120,7 @@ export default function InstallHint() {
         <button
           type="button"
           onClick={dismiss}
-          aria-label="Dismiss"
+          aria-label="Dismiss installation hint"
           className="shrink-0 rounded-lg p-2 text-ink-soft hover:bg-paper"
         >
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-4 w-4">

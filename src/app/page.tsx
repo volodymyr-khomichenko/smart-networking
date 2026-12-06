@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import {
   Contact,
@@ -32,6 +32,7 @@ import {
   matchingContacts,
   type ProfileDetails,
   qrQueue,
+  recentContacts,
   rememberRecent,
   renameProfile,
   saveContact,
@@ -70,7 +71,8 @@ export default function Home() {
   const [lookupStatus, setLookupStatus] = useState<"loading" | "switching" | "ready" | "unavailable">("loading");
   const [mode, setMode] = useState<Mode["id"]>("all");
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState<Contact | null>(null);
+  const [qr, setQr] = useState<{ contact: Contact; start: Contact } | null>(null);
+  const active = qr?.contact ?? null;
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [editingCard, setEditingCard] = useState<Contact | null>(null);
@@ -87,6 +89,7 @@ export default function Home() {
   const [saveError, setSaveError] = useState("");
   const [canRestoreBackup, setCanRestoreBackup] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const bookRef = useRef(book);
   const userIdRef = useRef<string | null>(null);
   const cloudReady = useRef(false);
@@ -380,7 +383,7 @@ export default function Home() {
   };
 
   const closeLayers = () => {
-    setActive(null);
+    setQr(null);
     setEditing(false);
     setAdding(false);
     setEditingCard(null);
@@ -407,14 +410,6 @@ export default function Home() {
     [profile.contacts]
   );
 
-  const recent = useMemo(() => {
-    const ids = profile.recentIds ?? [];
-    return ids
-      .map((id) => profile.contacts.find((contact) => contact.id === id && !contact.archived))
-      .filter((contact): contact is Contact => !!contact)
-      .slice(0, 5);
-  }, [profile.contacts, profile.recentIds]);
-
   const pinned = useMemo(
     () =>
       profile.contacts
@@ -422,6 +417,17 @@ export default function Home() {
         .slice(0, MAX_FAVORITES),
     [profile.contacts]
   );
+  const recent = useMemo(() => recentContacts(profile, pinned), [profile, pinned]);
+  const searching = query.trim().length > 0;
+  const clearSearch = () => {
+    setQuery("");
+    searchRef.current?.focus();
+  };
+
+  const closeQuickAdd = useCallback(() => {
+    setAdding(false);
+    setEditingCard(null);
+  }, []);
 
   const persist = (next: Profile): boolean => {
     if (demo) {
@@ -464,13 +470,36 @@ export default function Home() {
   };
 
   const markUsed = (contact: Contact) => {
-    const recentIds = rememberRecent(profile.recentIds, contact.id);
-    if (recentIds.join() === (profile.recentIds ?? []).join()) return;
-    persist({ ...profile, recentIds });
+    const remember = (target: Profile) => {
+      if (!target.contacts.some((item) => item.id === contact.id && item.value === contact.value && !item.archived)) {
+        return target;
+      }
+      const recentIds = rememberRecent(target.recentIds, contact.id);
+      return recentIds.join() === (target.recentIds ?? []).join() ? target : { ...target, recentIds };
+    };
+    if (demo) {
+      setDemo((shown) => shown && remember(shown));
+      return;
+    }
+    const latest = bookRef.current;
+    if (!latest || userIdRef.current !== (user?.id ?? null)) return;
+    const slot = latest.profiles.find((item) => item.id === current?.id);
+    if (!slot) return;
+    const updated = remember(slot.profile);
+    if (updated === slot.profile) return;
+    write({
+      ...latest,
+      profiles: latest.profiles.map((item) => item.id === slot.id ? { ...item, profile: updated } : item),
+    });
   };
 
   const showContact = (contact: Contact) => {
-    setActive(contact);
+    setQr({ contact, start: contact });
+    markUsed(contact);
+  };
+
+  const switchQrContact = (contact: Contact) => {
+    setQr((shown) => shown && { ...shown, contact });
     markUsed(contact);
   };
 
@@ -526,8 +555,10 @@ export default function Home() {
 
   const handleQuickSubmit = (contact: Contact) => {
     persist(saveContact(profile, contact, editingCard !== null));
-    if (editingCard) setEditingCard(null);
-    else setMode("all");
+    if (!editingCard) {
+      setMode("all");
+      setQuery("");
+    }
   };
 
   const handleSave = (next: Profile) => {
@@ -687,13 +718,27 @@ export default function Home() {
     }
   };
 
+  // Keep listening for Android's install event even while the hint is hidden.
+  const withInstallHint = (content: ReactNode) => (
+    <>
+      {content}
+      <InstallHint
+        visible={!!current && profile.contacts.length > 0 && !creating && !demo &&
+          lookupStatus !== "switching" && !searching && !menuOpen &&
+          !editing && !active && !adding && !editingCard && !copying}
+      />
+    </>
+  );
+
   if (creating) {
-    return <CreateProfileForm onCreate={finishCreation} onBack={() => setCreating(false)} />;
+    return withInstallHint(
+      <CreateProfileForm onCreate={finishCreation} onBack={() => setCreating(false)} />
+    );
   }
 
   if (lookupStatus === "switching" || (!demo && !current)) {
     if (lookupStatus === "ready") {
-      return (
+      return withInstallHint(
         <Welcome onCreate={() => setCreating(true)} onExplore={exploreDemo}>
           {CLOUD_ENABLED && (
             <details className="mt-5 text-center" open={authError || undefined}>
@@ -706,7 +751,7 @@ export default function Home() {
         </Welcome>
       );
     }
-    return (
+    return withInstallHint(
       <main className="mx-auto max-w-md px-4 py-12 text-center text-sm text-ink-soft">
         {lookupStatus === "loading" || lookupStatus === "switching" ? (
           <p role="status">Checking for your profile…</p>
@@ -722,7 +767,7 @@ export default function Home() {
     );
   }
 
-  return (
+  return withInstallHint(
     <main className="mx-auto min-h-dvh w-full max-w-md px-4 pb-24 pt-6">
       {demo ? (
         <section aria-label="Demonstration profile" className="mb-4 rounded-xl border border-line bg-lanyard-soft px-4 py-3">
@@ -927,7 +972,7 @@ export default function Home() {
         onEdit={demo ? undefined : () => setEditing(true)}
         onAdd={!demo && profile.contacts.length > 0 ? () => setAdding(true) : undefined}
         onCopy={() => setCopying(true)}
-        onSaveContact={() => setActive(saveContactCard())}
+        onSaveContact={() => showContact(saveContactCard())}
         onPhoto={demo ? undefined : (photo) => {
           const share = profile.share;
           persist({
@@ -954,56 +999,68 @@ export default function Home() {
         </section>
       ) : (
         <>
-          <PinnedBar contacts={pinned} onSelect={showContact} />
-
-          {recent.length > 0 ? (
-            <div className="mt-4">
-              <p className="text-center text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-                Recent
-              </p>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
-                {recent.map((contact) => (
-                  <button
-                    key={contact.id}
-                    type="button"
-                    onClick={() => showContact(contact)}
-                    className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
-                  >
-                    {contact.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <ModeSwitcher modes={tabList} active={mode} onChange={setMode} />
-
-          <label className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5">
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-card px-3 focus-within:border-lanyard">
             <input
+              ref={searchRef}
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  clearSearch();
+                }
+              }}
               placeholder="Find a link"
               aria-label="Find a link"
-              className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft"
+              aria-controls="profile-links"
+              className="min-w-0 flex-1 bg-transparent py-2.5 text-base text-ink outline-none placeholder:text-ink-soft sm:text-sm [&::-webkit-search-cancel-button]:appearance-none"
             />
-            {query ? (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-                className="shrink-0 text-xs font-semibold text-ink-soft"
-              >
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className="min-h-11 shrink-0 px-2 text-xs font-semibold text-lanyard">
                 Clear
               </button>
-            ) : null}
-          </label>
+            )}
+          </div>
+
+          {!searching && (
+            <>
+              <PinnedBar contacts={pinned} onSelect={showContact} />
+
+              {recent.length > 0 ? (
+                <div className="mt-4">
+                  <p className="text-center text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+                    Recent
+                  </p>
+                  <div className="mt-2 flex flex-wrap justify-center gap-2">
+                    {recent.map((contact) => (
+                      <button
+                        key={contact.id}
+                        type="button"
+                        onClick={() => showContact(contact)}
+                        className="rounded-full border border-line bg-card px-3 py-1.5 text-sm font-semibold text-ink"
+                      >
+                        {contact.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <ModeSwitcher modes={tabList} active={mode} onChange={setMode} />
+            </>
+          )}
 
           <h2 className="mt-6 mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft">
-            Tap a card to show its QR code
+            {searching ? "Search results" : "Tap a card to show its QR code"}
           </h2>
+          {searching && (
+            <span role="status" className="sr-only">
+              {visibleContacts.length} {visibleContacts.length === 1 ? "link" : "links"} found
+            </span>
+          )}
 
-          <div className="space-y-3">
+          <div id="profile-links" className="space-y-3">
             {visibleContacts.map((contact) => (
               <ContactCard
                 key={contact.id}
@@ -1011,21 +1068,21 @@ export default function Home() {
                 onSelect={showContact}
                 onToggleFavorite={handleToggleFavorite}
                 onArchive={handleArchive}
-                onEdit={setEditingCard}
+                onEdit={(item) => {
+                  if (item.type === "vcard") setEditing(true);
+                  else setEditingCard(item);
+                }}
                 onUsed={markUsed}
               />
             ))}
-            {query.trim() && visibleContacts.length === 0 && (
+            {searching && visibleContacts.length === 0 && (
               <p className="rounded-xl border border-line bg-card px-4 py-6 text-center text-sm text-ink-soft">
                 No links match.
               </p>
             )}
           </div>
 
-          <ArchivedSection
-            contacts={archivedContacts}
-            onRestore={handleRestore}
-          />
+          {!searching && <ArchivedSection contacts={archivedContacts} onRestore={handleRestore} />}
         </>
       )}
 
@@ -1070,18 +1127,15 @@ export default function Home() {
         ) : null}
       </footer>
 
-      {!demo && !editing && !active && !adding && !editingCard && !copying && <InstallHint />}
-
-      <QuickAdd
-        open={adding || editingCard !== null}
-        editContact={editingCard}
-        tabs={profile.tabs}
-        onSubmit={handleQuickSubmit}
-        onClose={() => {
-          setAdding(false);
-          setEditingCard(null);
-        }}
-      />
+      {(adding || editingCard) && (
+        <QuickAdd
+          key={editingCard?.id ?? "new"}
+          editContact={editingCard}
+          tabs={profile.tabs}
+          onSubmit={handleQuickSubmit}
+          onClose={closeQuickAdd}
+        />
+      )}
 
       {copying && (
         <CopySheet
@@ -1114,15 +1168,20 @@ export default function Home() {
         />
       )}
 
-      {active && (
+      {qr && (
         <QRModal
-          contact={active}
+          contact={qr.contact}
           profile={profile}
-          queue={qrQueue(profile.contacts, active.id)}
-          onClose={() => setActive(null)}
+          queue={qrQueue(
+            qr.start.type === "vcard" && !profile.contacts.some((contact) => contact.id === qr.start.id)
+              ? [qr.start, ...profile.contacts]
+              : profile.contacts,
+            qr.start.id
+          )}
+          onClose={() => setQr(null)}
           onUpdate={persist}
-          onSwitch={showContact}
-          onUsed={() => markUsed(active)}
+          onSwitch={switchQrContact}
+          onUsed={() => markUsed(qr.contact)}
         />
       )}
     </main>

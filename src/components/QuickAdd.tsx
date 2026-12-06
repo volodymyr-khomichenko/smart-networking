@@ -1,27 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Contact, ContactType, Tab } from "@/data/profile";
-import { BRAND_ICON_PATHS, BrandIcon, iconForValue } from "@/components/icons";
+import { useEffect, useState, type FormEvent } from "react";
+import { Contact, Tab } from "@/data/profile";
+import { BRAND_ICON_PATHS, BrandIcon } from "@/components/icons";
 import { validateContactValue } from "@/lib/validate";
-import { suggestCard } from "@/lib/suggest";
+import { suggestCard, type CardSuggestion } from "@/lib/suggest";
 
 interface QuickAddProps {
-  open: boolean;
-  /** When set, the sheet edits this card instead of creating a new one */
-  editContact?: Contact | null;
+  editContact: Contact | null;
   tabs: Tab[];
   onSubmit: (contact: Contact) => void;
   onClose: () => void;
 }
 
-type QuickType = Extract<ContactType, "url" | "email" | "phone">;
+type QuickType = CardSuggestion["type"];
+type CardDetails = Partial<Omit<CardSuggestion, "value">>;
 
 const inputCls =
   "w-full rounded-lg border border-line bg-card px-3 py-2.5 text-base outline-none transition-colors focus:border-lanyard";
-const labelCls =
-  "mb-1 block text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-ink-soft";
-
+const labelCls = "mb-1 block text-xs font-semibold text-ink-soft";
 const ICON_OPTIONS = Object.keys(BRAND_ICON_PATHS);
 
 const TYPE_META: Record<
@@ -33,116 +30,64 @@ const TYPE_META: Record<
   phone: { label: "Phone", placeholder: "+1 555 123 4567", inputMode: "tel", defaultIcon: "phone" },
 };
 
-/**
- * Quick "Add a card" sheet (the + button in the profile header) and the
- * quick "Edit card" sheet (swipe a card left). Supports links, emails and
- * phone numbers; the icon is auto-detected from the address but can be
- * overridden manually.
- */
-export default function QuickAdd({
-  open,
-  editContact = null,
-  tabs,
-  onSubmit,
-  onClose,
-}: QuickAddProps) {
-  const [type, setType] = useState<QuickType>("url");
-  const [label, setLabel] = useState("");
-  const [value, setValue] = useState("");
-  const [hint, setHint] = useState("");
-  const [tabId, setTabId] = useState(tabs[0]?.id ?? "business");
-  const [icon, setIcon] = useState<string>("link");
-  const [iconTouched, setIconTouched] = useState(false);
-  const [labelTouched, setLabelTouched] = useState(false);
-  const [hintTouched, setHintTouched] = useState(false);
-  const [tabTouched, setTabTouched] = useState(false);
-  const [typeTouched, setTypeTouched] = useState(false);
+export default function QuickAdd({ editContact, tabs, onSubmit, onClose }: QuickAddProps) {
+  const [value, setValue] = useState(editContact?.value ?? "");
+  const [details, setDetails] = useState<CardDetails>(() => editContact ? {
+    label: editContact.label,
+    type: editContact.type === "vcard" ? "url" : editContact.type,
+    hint: editContact.hint,
+    tabId: editContact.modes[0],
+    icon: editContact.icon ?? editContact.id,
+  } : {});
   const [error, setError] = useState("");
+  const isEdit = editContact !== null;
 
   useEffect(() => {
-    if (!open) return;
-    const initialType: QuickType =
-      editContact && editContact.type !== "vcard"
-        ? (editContact.type as QuickType)
-        : "url";
-    setType(initialType);
-    setLabel(editContact?.label ?? "");
-    setValue(editContact?.value ?? "");
-    setHint(editContact?.hint ?? "");
-    setTabId(editContact?.modes[0] ?? tabs[0]?.id ?? "business");
-    setIcon(
-      editContact?.icon ?? editContact?.id ?? TYPE_META[initialType].defaultIcon
-    );
-    // While editing, respect the card's existing icon until the user changes it
-    setIconTouched(editContact !== null);
-    setLabelTouched(editContact !== null);
-    setHintTouched(editContact !== null);
-    setTabTouched(editContact !== null);
-    setTypeTouched(editContact !== null);
-    setError("");
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    const previousOverflow = document.body.style.overflow;
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
     };
-  }, [open, editContact, tabs, onClose]);
+  }, [onClose]);
 
-  if (!open) return null;
-
-  const isEdit = editContact !== null;
+  const suggestion = suggestCard(value, tabs, details.type);
+  const type = details.type ?? suggestion?.type ?? "url";
+  const meta = TYPE_META[type];
+  const label = details.label ?? suggestion?.label ?? "";
+  const hint = details.hint ?? suggestion?.hint ?? "";
+  const tabId = details.tabId ?? suggestion?.tabId ?? tabs[0]?.id ?? "business";
+  const tabLabel = tabs.find((tab) => tab.id === tabId)?.label;
+  const icon = details.icon ?? suggestion?.icon ?? meta.defaultIcon;
+  const summaryLabel = label || suggestion?.label;
+  const summaryDetails = [meta.label !== summaryLabel && meta.label, tabLabel].filter(Boolean).join(" · ");
   const canSave = label.trim().length > 0 && value.trim().length > 0;
 
-  const autoIcon = (t: QuickType, v: string): string =>
-    t === "url" && v.trim() ? iconForValue(v.trim()) : TYPE_META[t].defaultIcon;
-
-  const changeType = (t: QuickType) => {
-    setType(t);
-    setTypeTouched(true);
-    if (!iconTouched) setIcon(autoIcon(t, value));
-  };
-
-  const applySuggestion = (v: string) => {
-    const suggestion = suggestCard(v, tabs);
-    if (!suggestion) return;
-    if (!typeTouched) setType(suggestion.type);
-    if (!labelTouched) setLabel(suggestion.label);
-    if (!hintTouched) setHint(suggestion.hint);
-    if (!tabTouched) setTabId(suggestion.tabId as Tab["id"]);
-    if (!iconTouched) setIcon(suggestion.icon);
-  };
-
-  const changeValue = (v: string) => {
-    setValue(v);
-    applySuggestion(v);
-  };
-
-  const save = () => {
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (!canSave) return;
     const checked = validateContactValue(type, value);
     if (checked.error) {
       setError(checked.error);
       return;
     }
-    const normalized = checked.value;
-    const defaultHint =
-      type === "email"
-        ? "Email me"
-        : type === "phone"
-          ? "Call or text me"
-          : normalized.replace(/^https?:\/\//, "");
-    setError("");
+    const extraModes = editContact?.modes.slice(1) ?? [];
     onSubmit({
       id: editContact?.id ?? `custom-${Date.now()}`,
       label: label.trim(),
-      hint: hint.trim() || defaultHint,
+      hint: hint.trim(),
       type,
       icon,
       favorite: editContact?.favorite,
       archived: editContact?.archived,
-      modes: [tabId],
-      value: normalized,
+      modes: editContact && editContact.modes[0] === tabId
+        ? editContact.modes
+        : [tabId, ...extraModes.filter((mode) => mode !== tabId)],
+      value: checked.value,
     });
     onClose();
   };
@@ -155,160 +100,122 @@ export default function QuickAdd({
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center"
       onClick={onClose}
     >
-      <div
+      <form
         className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-card p-5 sm:rounded-2xl sm:border sm:border-line"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={save}
       >
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-semibold">
-            {isEdit ? "Edit card" : "Add a card"}
-          </h2>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-lanyard-soft text-lanyard">
-            <BrandIcon id={icon} className="h-4 w-4" />
-          </span>
-        </div>
-        <p className="mt-1 text-xs text-ink-soft">
-          Saved on this device. Sign in with Google to sync across devices.
-        </p>
-
-        {/* Card type */}
-        <div
-          role="tablist"
-          aria-label="Card type"
-          className="mt-4 flex gap-1.5 rounded-xl border border-line bg-card p-1.5"
-        >
-          {(Object.keys(TYPE_META) as QuickType[]).map((t) => (
-            <button
-              key={t}
-              role="tab"
-              type="button"
-              aria-selected={type === t}
-              onClick={() => changeType(t)}
-              className={`flex-1 rounded-lg px-2 py-2 font-display text-sm font-semibold transition-colors ${
-                type === t
-                  ? "bg-lanyard text-white"
-                  : "text-ink-soft hover:bg-lanyard-soft hover:text-ink"
-              }`}
-            >
-              {TYPE_META[t].label}
-            </button>
-          ))}
+        <h2 className="font-display text-lg font-semibold">{isEdit ? "Edit card" : "Add a card"}</h2>
+        <div className="mt-4">
+          <label htmlFor="qa-value" className={labelCls}>
+            {isEdit || details.type ? meta.label : "Link, email, or phone"}
+          </label>
+          <input
+            id="qa-value"
+            className={inputCls}
+            value={value}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setError("");
+            }}
+            placeholder={meta.placeholder}
+            inputMode={meta.inputMode}
+            autoFocus={!isEdit}
+            aria-invalid={!!error}
+            aria-describedby={error ? "qa-error" : undefined}
+          />
+          {error && <p id="qa-error" role="alert" className="mt-2 text-xs text-red-600">{error}</p>}
         </div>
 
-        <div className="mt-4 space-y-3">
-          <div>
-            <label htmlFor="qa-label" className={labelCls}>
-              Name
-            </label>
-            <input
-              id="qa-label"
-              className={inputCls}
-              value={label}
-              onChange={(e) => {
-                setLabelTouched(true);
-                setLabel(e.target.value);
-              }}
-              placeholder={
-                type === "phone"
-                  ? "Mobile"
-                  : type === "email"
-                    ? "Work email"
-                    : "My new project"
-              }
-              autoFocus={!isEdit}
-            />
+        {!isEdit && suggestion && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg bg-paper px-3 py-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-lanyard-soft text-lanyard">
+              <BrandIcon id={icon} className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">{summaryLabel}</p>
+              {summaryDetails && <p className="text-xs text-ink-soft">{summaryDetails}</p>}
+            </div>
           </div>
-          <div>
-            <label htmlFor="qa-value" className={labelCls}>
-              {TYPE_META[type].label}
+        )}
+
+        <details open={isEdit || undefined} className="mt-3">
+          <summary className="cursor-pointer py-2 text-sm font-semibold text-lanyard">
+            Card details
+          </summary>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <label className="col-span-2 min-w-0">
+              <span className={labelCls}>Name</span>
+              <input
+                className={inputCls}
+                value={label}
+                onChange={(event) => setDetails({ ...details, label: event.target.value })}
+              />
             </label>
-            <input
-              id="qa-value"
-              className={inputCls}
-              value={value}
-              onChange={(e) => changeValue(e.target.value)}
-              placeholder={TYPE_META[type].placeholder}
-              inputMode={TYPE_META[type].inputMode}
-            />
-            {error ? <p className="mt-2 text-xs text-red-500">{error}</p> : null}
-          </div>
-          <div>
-            <label htmlFor="qa-hint" className={labelCls}>
-              Description (optional)
-            </label>
-            <input
-              id="qa-hint"
-              className={inputCls}
-              value={hint}
-              onChange={(e) => {
-                setHintTouched(true);
-                setHint(e.target.value);
-              }}
-              placeholder="Short line shown under the name"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label htmlFor="qa-tab" className={labelCls}>
-                Tab
-              </label>
+            <label className="min-w-0">
+              <span className={labelCls}>Type</span>
               <select
-                id="qa-tab"
+                className={inputCls}
+                value={type}
+                onChange={(event) => {
+                  setDetails({ ...details, type: event.target.value as QuickType });
+                  setError("");
+                }}
+              >
+                {(Object.keys(TYPE_META) as QuickType[]).map((item) => (
+                  <option key={item} value={item}>{TYPE_META[item].label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="min-w-0">
+              <span className={labelCls}>Category</span>
+              <select
                 className={inputCls}
                 value={tabId}
-                onChange={(e) => {
-                  setTabTouched(true);
-                  setTabId(e.target.value as Tab["id"]);
-                }}
+                onChange={(event) => setDetails({ ...details, tabId: event.target.value as Tab["id"] })}
               >
-                {tabs.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
+                {tabs.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
               </select>
-            </div>
-            <div>
-              <label htmlFor="qa-icon" className={labelCls}>
-                Icon
-              </label>
+            </label>
+            <label className="min-w-0">
+              <span className={labelCls}>Icon</span>
               <select
-                id="qa-icon"
                 className={inputCls}
                 value={icon}
-                onChange={(e) => {
-                  setIcon(e.target.value);
-                  setIconTouched(true);
-                }}
+                onChange={(event) => setDetails({ ...details, icon: event.target.value })}
               >
-                {ICON_OPTIONS.map((i) => (
-                  <option key={i} value={i}>
-                    {i}
-                  </option>
-                ))}
+                {!ICON_OPTIONS.includes(icon) && <option value={icon}>Current icon</option>}
+                {ICON_OPTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
-            </div>
+            </label>
+            <label className="col-span-2 min-w-0">
+              <span className={labelCls}>Description (optional)</span>
+              <input
+                className={inputCls}
+                value={hint}
+                onChange={(event) => setDetails({ ...details, hint: event.target.value })}
+              />
+            </label>
           </div>
-        </div>
+        </details>
 
-        <div className="mt-5 flex gap-3">
+        <div className="mt-4 flex gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-xl border border-line px-4 py-3 font-display text-sm font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+            className="flex-1 rounded-xl border border-line px-4 py-3 font-display text-sm font-semibold text-ink-soft hover:border-ink hover:text-ink"
           >
             Cancel
           </button>
           <button
-            type="button"
-            onClick={save}
+            type="submit"
             disabled={!canSave}
-            className="flex-[2] rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="flex-[2] rounded-xl bg-lanyard px-4 py-3 font-display text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40"
           >
             {isEdit ? "Save" : "Add card"}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }
